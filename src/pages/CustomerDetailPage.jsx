@@ -1,8 +1,92 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { RECORD_STATUS, RIGHTS, ROUTES } from '../constants/cmsContract';
+import {
+  RECORD_STATUS,
+  RIGHTS,
+  ROUTES,
+  USER_TYPES,
+} from '../constants/cmsContract';
+import { useAuth } from '../context/AuthContext';
 import RightGate from '../components/RightGate';
-import { getCustomerById } from '../services/customerService';
+import CustomerFormModal, {
+  CustomerActionConfirmModal,
+} from '../components/customers/CustomerFormModal';
+import {
+  getCustomerById,
+  restoreCustomer,
+  softDeleteCustomer,
+} from '../services/customerService';
+
+const DEFAULT_USER_RIGHTS = new Set([
+  RIGHTS.CUST_VIEW,
+  RIGHTS.SALES_VIEW,
+  RIGHTS.SD_VIEW,
+  RIGHTS.PROD_VIEW,
+  RIGHTS.PRICE_VIEW,
+]);
+
+const DEFAULT_ADMIN_RIGHTS = new Set([
+  ...DEFAULT_USER_RIGHTS,
+  RIGHTS.CUST_ADD,
+  RIGHTS.CUST_EDIT,
+  RIGHTS.CUST_DEL,
+  RIGHTS.ADM_USER,
+]);
+
+function useSafeAuth() {
+  try {
+    return useAuth();
+  } catch (err) {
+    if (err instanceof Error && /AuthProvider/i.test(err.message)) {
+      return {
+        hasRight: undefined,
+        isSuperAdmin: false,
+        profile: null,
+        rights: null,
+        user: null,
+      };
+    }
+    throw err;
+  }
+}
+
+function resolveIsSuperAdmin(auth) {
+  if (typeof auth?.isSuperAdmin === 'boolean') {
+    return auth.isSuperAdmin;
+  }
+  return auth?.profile?.user_type === USER_TYPES.SUPERADMIN;
+}
+
+function resolveHasRight(auth, rightCode) {
+  if (resolveIsSuperAdmin(auth)) {
+    return true;
+  }
+  if (!rightCode) {
+    return false;
+  }
+  if (typeof auth?.hasRight === 'function') {
+    return Boolean(auth.hasRight(rightCode));
+  }
+  if (auth?.rights && typeof auth.rights === 'object') {
+    return Boolean(auth.rights[rightCode]);
+  }
+  if (auth?.profile?.user_type === USER_TYPES.ADMIN) {
+    return DEFAULT_ADMIN_RIGHTS.has(rightCode);
+  }
+  if (auth?.profile?.user_type === USER_TYPES.USER) {
+    return DEFAULT_USER_RIGHTS.has(rightCode);
+  }
+  return false;
+}
+
+function resolveActorUsername(auth) {
+  return (
+    auth?.profile?.username?.trim() ||
+    auth?.profile?.email?.trim() ||
+    auth?.user?.email?.trim() ||
+    'system'
+  );
+}
 
 function getCustomerPayterm(customer) {
   return customer?.payterm ?? customer?.payterms ?? '';
@@ -55,11 +139,21 @@ export default function CustomerDetailPage({
   const customerId =
     typeof rawCustomerId === 'string' ? rawCustomerId.trim() : '';
 
+  const auth = useSafeAuth();
+  const isSuperAdmin = resolveIsSuperAdmin(auth);
+  const actorUsername = resolveActorUsername(auth);
+
   const [customer, setCustomer] = useState(null);
   const [loading, setLoading] = useState(Boolean(customerId));
   const [error, setError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
-  const [, setPendingAction] = useState(null);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    action: null,
+  });
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
 
   const requestIdRef = useRef(0);
 
@@ -125,8 +219,11 @@ export default function CustomerDetailPage({
       onEditCustomer(customer);
       return;
     }
-    setPendingAction({ type: 'EDIT', customer });
-  }, [customer, onEditCustomer]);
+    if (!resolveHasRight(auth, RIGHTS.CUST_EDIT)) {
+      return;
+    }
+    setEditModalOpen(true);
+  }, [auth, customer, onEditCustomer]);
 
   const handleDeleteClick = useCallback(() => {
     if (!customer) {
@@ -136,8 +233,12 @@ export default function CustomerDetailPage({
       onDeleteCustomer(customer);
       return;
     }
-    setPendingAction({ type: 'DELETE', customer });
-  }, [customer, onDeleteCustomer]);
+    if (!resolveHasRight(auth, RIGHTS.CUST_DEL)) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: true, action: 'DELETE' });
+  }, [auth, customer, onDeleteCustomer]);
 
   const handleRestoreClick = useCallback(() => {
     if (!customer) {
@@ -147,8 +248,75 @@ export default function CustomerDetailPage({
       onRestoreCustomer(customer);
       return;
     }
-    setPendingAction({ type: 'RESTORE', customer });
-  }, [customer, onRestoreCustomer]);
+    if (!(isSuperAdmin || resolveHasRight(auth, RIGHTS.ADM_USER))) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: true, action: 'RESTORE' });
+  }, [auth, customer, isSuperAdmin, onRestoreCustomer]);
+
+  const handleEditClose = useCallback(() => {
+    setEditModalOpen(false);
+  }, []);
+
+  const handleEditSuccess = useCallback((updatedCustomer) => {
+    setEditModalOpen(false);
+    if (updatedCustomer) {
+      setCustomer(updatedCustomer);
+    }
+    setReloadToken((prev) => prev + 1);
+  }, []);
+
+  const handleConfirmCancel = useCallback(() => {
+    if (confirmLoading) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: false, action: null });
+  }, [confirmLoading]);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!customer || !confirmModal.action || confirmLoading) {
+      return;
+    }
+
+    setConfirmLoading(true);
+    setConfirmError('');
+
+    try {
+      const result =
+        confirmModal.action === 'DELETE'
+          ? await softDeleteCustomer(customer.custno, actorUsername)
+          : await restoreCustomer(customer.custno, actorUsername);
+
+      if (result?.error) {
+        setConfirmError(
+          result.error.message ||
+            (confirmModal.action === 'DELETE'
+              ? 'Unable to delete customer.'
+              : 'Unable to restore customer.')
+        );
+        setConfirmLoading(false);
+        return;
+      }
+
+      setConfirmLoading(false);
+      setConfirmModal({ isOpen: false, action: null });
+      if (result?.data) {
+        setCustomer(result.data);
+      }
+      setReloadToken((prev) => prev + 1);
+    } catch (err) {
+      setConfirmError(
+        err instanceof Error && err.message
+          ? err.message
+          : confirmModal.action === 'DELETE'
+            ? 'Unable to delete customer.'
+            : 'Unable to restore customer.'
+      );
+      setConfirmLoading(false);
+    }
+  }, [customer, confirmModal.action, confirmLoading, actorUsername]);
 
   const payterm = getCustomerPayterm(customer);
   const status = customer?.record_status || RECORD_STATUS.ACTIVE;
@@ -356,6 +524,25 @@ export default function CustomerDetailPage({
           </dl>
         </div>
       )}
+
+      <CustomerFormModal
+        isOpen={editModalOpen}
+        mode="edit"
+        customer={customer}
+        actorUsername={actorUsername}
+        onClose={handleEditClose}
+        onSuccess={handleEditSuccess}
+      />
+
+      <CustomerActionConfirmModal
+        isOpen={confirmModal.isOpen}
+        action={confirmModal.action}
+        customer={customer}
+        loading={confirmLoading}
+        error={confirmError}
+        onCancel={handleConfirmCancel}
+        onConfirm={handleConfirmAction}
+      />
     </section>
   );
 }

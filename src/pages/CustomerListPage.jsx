@@ -9,7 +9,14 @@ import {
 } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
 import RightGate from '../components/RightGate';
-import { listCustomers } from '../services/customerService';
+import CustomerFormModal, {
+  CustomerActionConfirmModal,
+} from '../components/customers/CustomerFormModal';
+import {
+  listCustomers,
+  restoreCustomer,
+  softDeleteCustomer,
+} from '../services/customerService';
 
 const DEFAULT_PAGE_SIZE = 20;
 const DEFAULT_SEARCH_DEBOUNCE_MS = 200;
@@ -81,6 +88,15 @@ function resolveHasRight(auth, rightCode) {
   return false;
 }
 
+function resolveActorUsername(auth) {
+  return (
+    auth?.profile?.username?.trim() ||
+    auth?.profile?.email?.trim() ||
+    auth?.user?.email?.trim() ||
+    'system'
+  );
+}
+
 function getCustomerPayterm(customer) {
   return customer?.payterm ?? customer?.payterms ?? '';
 }
@@ -148,8 +164,20 @@ export default function CustomerListPage({
   const [paytermFilter, setPaytermFilter] = useState('');
   const [page, setPage] = useState(1);
   const [reloadToken, setReloadToken] = useState(0);
-  const [, setPendingAction] = useState(null);
+  const [formModal, setFormModal] = useState({
+    isOpen: false,
+    mode: 'create',
+    customer: null,
+  });
+  const [confirmModal, setConfirmModal] = useState({
+    isOpen: false,
+    action: null,
+    customer: null,
+  });
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
 
+  const actorUsername = resolveActorUsername(auth);
   const requestIdRef = useRef(0);
   const effectiveStatus = canViewDeleted ? statusFilter : RECORD_STATUS.ACTIVE;
 
@@ -287,8 +315,11 @@ export default function CustomerListPage({
       onAddCustomer();
       return;
     }
-    setPendingAction({ type: 'ADD', customer: null });
-  }, [onAddCustomer]);
+    if (!resolveHasRight(auth, RIGHTS.CUST_ADD)) {
+      return;
+    }
+    setFormModal({ isOpen: true, mode: 'create', customer: null });
+  }, [auth, onAddCustomer]);
 
   const handleEditClick = useCallback(
     (customer) => {
@@ -296,9 +327,12 @@ export default function CustomerListPage({
         onEditCustomer(customer);
         return;
       }
-      setPendingAction({ type: 'EDIT', customer });
+      if (!resolveHasRight(auth, RIGHTS.CUST_EDIT)) {
+        return;
+      }
+      setFormModal({ isOpen: true, mode: 'edit', customer });
     },
-    [onEditCustomer]
+    [auth, onEditCustomer]
   );
 
   const handleDeleteClick = useCallback(
@@ -307,9 +341,13 @@ export default function CustomerListPage({
         onDeleteCustomer(customer);
         return;
       }
-      setPendingAction({ type: 'DELETE', customer });
+      if (!resolveHasRight(auth, RIGHTS.CUST_DEL)) {
+        return;
+      }
+      setConfirmError('');
+      setConfirmModal({ isOpen: true, action: 'DELETE', customer });
     },
-    [onDeleteCustomer]
+    [auth, onDeleteCustomer]
   );
 
   const handleRestoreClick = useCallback(
@@ -318,10 +356,72 @@ export default function CustomerListPage({
         onRestoreCustomer(customer);
         return;
       }
-      setPendingAction({ type: 'RESTORE', customer });
+      if (!(isSuperAdmin || resolveHasRight(auth, RIGHTS.ADM_USER))) {
+        return;
+      }
+      setConfirmError('');
+      setConfirmModal({ isOpen: true, action: 'RESTORE', customer });
     },
-    [onRestoreCustomer]
+    [auth, isSuperAdmin, onRestoreCustomer]
   );
+
+  const handleFormClose = useCallback(() => {
+    setFormModal({ isOpen: false, mode: 'create', customer: null });
+  }, []);
+
+  const handleFormSuccess = useCallback(() => {
+    setFormModal({ isOpen: false, mode: 'create', customer: null });
+    setReloadToken((prev) => prev + 1);
+  }, []);
+
+  const handleConfirmCancel = useCallback(() => {
+    if (confirmLoading) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: false, action: null, customer: null });
+  }, [confirmLoading]);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!confirmModal.customer || !confirmModal.action || confirmLoading) {
+      return;
+    }
+
+    setConfirmLoading(true);
+    setConfirmError('');
+
+    try {
+      const targetCustno = confirmModal.customer.custno;
+      const result =
+        confirmModal.action === 'DELETE'
+          ? await softDeleteCustomer(targetCustno, actorUsername)
+          : await restoreCustomer(targetCustno, actorUsername);
+
+      if (result?.error) {
+        setConfirmError(
+          result.error.message ||
+            (confirmModal.action === 'DELETE'
+              ? 'Unable to delete customer.'
+              : 'Unable to restore customer.')
+        );
+        setConfirmLoading(false);
+        return;
+      }
+
+      setConfirmLoading(false);
+      setConfirmModal({ isOpen: false, action: null, customer: null });
+      setReloadToken((prev) => prev + 1);
+    } catch (err) {
+      setConfirmError(
+        err instanceof Error && err.message
+          ? err.message
+          : confirmModal.action === 'DELETE'
+            ? 'Unable to delete customer.'
+            : 'Unable to restore customer.'
+      );
+      setConfirmLoading(false);
+    }
+  }, [confirmModal, confirmLoading, actorUsername]);
 
   return (
     <section className="space-y-4">
@@ -598,14 +698,19 @@ export default function CustomerListPage({
                             )}
 
                             {canViewDeleted && isInactive && (
-                              <button
-                                type="button"
-                                onClick={() => handleRestoreClick(customer)}
-                                aria-label={`Restore ${displayName}`}
-                                className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
+                              <RightGate
+                                rightCode={RIGHTS.ADM_USER}
+                                fallback={false}
                               >
-                                Restore
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRestoreClick(customer)}
+                                  aria-label={`Restore ${displayName}`}
+                                  className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
+                                >
+                                  Restore
+                                </button>
+                              </RightGate>
                             )}
                           </div>
                         </td>
@@ -653,6 +758,25 @@ export default function CustomerListPage({
           </>
         ) : null}
       </div>
+
+      <CustomerFormModal
+        isOpen={formModal.isOpen}
+        mode={formModal.mode}
+        customer={formModal.customer}
+        actorUsername={actorUsername}
+        onClose={handleFormClose}
+        onSuccess={handleFormSuccess}
+      />
+
+      <CustomerActionConfirmModal
+        isOpen={confirmModal.isOpen}
+        action={confirmModal.action}
+        customer={confirmModal.customer}
+        loading={confirmLoading}
+        error={confirmError}
+        onCancel={handleConfirmCancel}
+        onConfirm={handleConfirmAction}
+      />
     </section>
   );
 }

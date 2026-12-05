@@ -9,9 +9,20 @@ import {
   USER_TYPES,
 } from '../constants/cmsContract';
 
-const { useAuthMock, getCustomerByIdMock } = vi.hoisted(() => ({
+const {
+  useAuthMock,
+  getCustomerByIdMock,
+  createCustomerMock,
+  updateCustomerMock,
+  softDeleteCustomerMock,
+  restoreCustomerMock,
+} = vi.hoisted(() => ({
   useAuthMock: vi.fn(),
   getCustomerByIdMock: vi.fn(),
+  createCustomerMock: vi.fn(),
+  updateCustomerMock: vi.fn(),
+  softDeleteCustomerMock: vi.fn(),
+  restoreCustomerMock: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -20,6 +31,10 @@ vi.mock('../context/AuthContext', () => ({
 
 vi.mock('../services/customerService', () => ({
   getCustomerById: getCustomerByIdMock,
+  createCustomer: createCustomerMock,
+  updateCustomer: updateCustomerMock,
+  softDeleteCustomer: softDeleteCustomerMock,
+  restoreCustomer: restoreCustomerMock,
 }));
 
 import CustomerDetailPage from '../pages/CustomerDetailPage.jsx';
