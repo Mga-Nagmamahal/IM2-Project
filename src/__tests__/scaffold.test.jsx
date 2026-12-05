@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { RECORD_STATUS, RIGHTS, USER_TYPES } from '../constants/cmsContract';
+import { RECORD_STATUS, RIGHTS, ROUTES, USER_TYPES } from '../constants/cmsContract';
 
 const { useAuthMock } = vi.hoisted(() => ({
   useAuthMock: vi.fn(),
@@ -37,7 +37,7 @@ describe('PR #01 Project Scaffold', () => {
     });
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[ROUTES.CUSTOMERS]}>
         <App />
       </MemoryRouter>
     );
@@ -64,7 +64,7 @@ describe('PR #01 Project Scaffold', () => {
     });
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[ROUTES.CUSTOMERS]}>
         <App />
       </MemoryRouter>
     );
