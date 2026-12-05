@@ -160,14 +160,28 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     }
   );
 
-  it.each(['/', '/does-not-exist'])(
-    'redirects %s to LoginPage when unauthenticated',
-    (path) => {
-      setAuthState({ isAuthenticated: false, isActive: false });
-      renderAt(path);
-      expect(screen.getByRole('heading', { name: /Login/i })).toBeInTheDocument();
-    }
-  );
+  it('renders LandingPage on / without AppShell when unauthenticated', () => {
+    setAuthState({ isAuthenticated: false, isActive: false });
+    renderAt('/');
+
+    expect(
+      screen.getByRole('heading', {
+        name: /Run your entire business with confidence/i,
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('navigation', { name: /Primary navigation/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /Login/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('redirects /does-not-exist to LoginPage when unauthenticated', () => {
+    setAuthState({ isAuthenticated: false, isActive: false });
+    renderAt('/does-not-exist');
+    expect(screen.getByRole('heading', { name: /Login/i })).toBeInTheDocument();
+  });
 
   it.each([ROUTES.CUSTOMERS, ROUTES.ADMIN, ROUTES.SALES])(
     'redirects unauthenticated access on %s via useAuth() to LoginPage with replace and from state',

@@ -6,6 +6,7 @@ import AppShell from './components/AppShell';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
+import LandingPage from './pages/LandingPage';
 import CustomerListPage from './pages/CustomerListPage';
 import CustomerDetailPage from './pages/CustomerDetailPage';
 import SalesPage from './pages/SalesPage';
@@ -100,7 +101,7 @@ export default function App({ isAuthenticated } = {}) {
         </Route>
       </Route>
 
-      <Route path="/" element={<Navigate to={ROUTES.CUSTOMERS} replace />} />
+      <Route path="/" element={<LandingPage />} />
       <Route path="*" element={<Navigate to={ROUTES.CUSTOMERS} replace />} />
     </Routes>
   );
