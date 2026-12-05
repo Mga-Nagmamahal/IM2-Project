@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { ROUTES } from '../constants/cmsContract';
 
 const MAX_NAME_LENGTH = 50;
 const MAX_USERNAME_LENGTH = 50;
@@ -186,6 +187,206 @@ export async function signInWithEmail(email, password) {
     return {
       data: null,
       error: normalizeAuthError(err, 'Unable to sign in.'),
+    };
+  }
+}
+
+function parseCallbackUrl(callbackUrl) {
+  const rawUrl =
+    typeof callbackUrl === 'string' && callbackUrl.trim()
+      ? callbackUrl.trim()
+      : typeof window !== 'undefined' && window.location?.href
+        ? window.location.href
+        : '';
+
+  if (!rawUrl) {
+    return null;
+  }
+
+  const baseOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : undefined;
+
+  try {
+    if (
+      rawUrl.startsWith('/') ||
+      rawUrl.startsWith('?') ||
+      rawUrl.startsWith('#')
+    ) {
+      if (!baseOrigin) {
+        return null;
+      }
+      return new URL(rawUrl, baseOrigin);
+    }
+
+    return new URL(rawUrl);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Initiates Google OAuth sign-in via Supabase auth, redirecting back to
+ * `${window.location.origin}${ROUTES.AUTH_CALLBACK}`.
+ */
+export async function signInWithGoogle() {
+  const origin =
+    typeof window !== 'undefined'
+      ? normalizeTrimmedString(window.location?.origin)
+      : '';
+
+  if (!origin) {
+    return {
+      data: null,
+      error: new Error('Unable to determine OAuth callback URL.'),
+    };
+  }
+
+  try {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${origin}${ROUTES.AUTH_CALLBACK}`,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: normalizeAuthError(error, 'Unable to sign in with Google.'),
+      };
+    }
+
+    return { data, error: null };
+  } catch (err) {
+    return {
+      data: null,
+      error: normalizeAuthError(err, 'Unable to sign in with Google.'),
+    };
+  }
+}
+
+/**
+ * Completes OAuth callback session exchange for PKCE (`?code=...`),
+ * implicit hash fragment (`#access_token=...&refresh_token=...`), or an
+ * already-established Supabase session (`getSession()`).
+ */
+export async function exchangeOAuthSession(callbackUrl) {
+  const parsedUrl = parseCallbackUrl(callbackUrl);
+  if (!parsedUrl) {
+    return {
+      data: null,
+      error: new Error('Invalid OAuth callback URL.'),
+    };
+  }
+
+  const queryParams = parsedUrl.searchParams;
+  const hashParams = new URLSearchParams(
+    parsedUrl.hash.startsWith('#') ? parsedUrl.hash.slice(1) : parsedUrl.hash
+  );
+
+  const oauthError =
+    normalizeTrimmedString(queryParams.get('error')) ||
+    normalizeTrimmedString(hashParams.get('error'));
+  const oauthErrorDescription =
+    normalizeTrimmedString(queryParams.get('error_description')) ||
+    normalizeTrimmedString(hashParams.get('error_description'));
+  const oauthErrorCode =
+    normalizeTrimmedString(queryParams.get('error_code')) ||
+    normalizeTrimmedString(hashParams.get('error_code'));
+
+  if (oauthError || oauthErrorDescription) {
+    const err = new Error(
+      oauthErrorDescription || oauthError || 'OAuth authentication failed.'
+    );
+    if (oauthErrorCode || oauthError) {
+      err.code = oauthErrorCode || oauthError;
+    }
+    return { data: null, error: err };
+  }
+
+  try {
+    const code = normalizeTrimmedString(queryParams.get('code'));
+    if (code) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) {
+        return {
+          data: null,
+          error: normalizeAuthError(
+            error,
+            'Unable to exchange OAuth authorization code.'
+          ),
+        };
+      }
+      if (!data?.session) {
+        return {
+          data: null,
+          error: new Error('OAuth session exchange did not return a session.'),
+        };
+      }
+      return { data, error: null };
+    }
+
+    const accessToken = normalizeTrimmedString(hashParams.get('access_token'));
+    const refreshToken = normalizeTrimmedString(
+      hashParams.get('refresh_token')
+    );
+    if (accessToken || refreshToken) {
+      if (!accessToken || !refreshToken) {
+        return {
+          data: null,
+          error: new Error('Incomplete OAuth callback tokens.'),
+        };
+      }
+
+      const { data, error } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+
+      if (error) {
+        return {
+          data: null,
+          error: normalizeAuthError(error, 'Unable to establish OAuth session.'),
+        };
+      }
+      if (!data?.session) {
+        return {
+          data: null,
+          error: new Error('OAuth session could not be established.'),
+        };
+      }
+      return { data, error: null };
+    }
+
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      return {
+        data: null,
+        error: normalizeAuthError(error, 'Unable to retrieve OAuth session.'),
+      };
+    }
+    if (!data?.session) {
+      return {
+        data: null,
+        error: new Error(
+          'No OAuth session or authorization code found in callback URL.'
+        ),
+      };
+    }
+
+    return {
+      data: {
+        session: data.session,
+        user: data.session.user ?? null,
+      },
+      error: null,
+    };
+  } catch (err) {
+    return {
+      data: null,
+      error: normalizeAuthError(err, 'Unable to complete OAuth sign-in.'),
     };
   }
 }
