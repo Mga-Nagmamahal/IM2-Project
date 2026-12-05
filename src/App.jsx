@@ -1,7 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { ROUTES } from './constants/cmsContract';
+import { RIGHTS, ROUTES } from './constants/cmsContract';
 import ProtectedRoute from './components/ProtectedRoute';
-import BaseLayout from './components/BaseLayout';
+import RightGate from './components/RightGate';
+import AppShell from './components/AppShell';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
@@ -15,7 +16,7 @@ import CustomerSalesReportPage from './pages/CustomerSalesReportPage';
 import TopCustomersReportPage from './pages/TopCustomersReportPage';
 import ProductRevenuePage from './pages/ProductRevenuePage';
 
-export default function App({ isAuthenticated = true }) {
+export default function App({ isAuthenticated } = {}) {
   return (
     <Routes>
       <Route path={ROUTES.LOGIN} element={<LoginPage />} />
@@ -23,27 +24,78 @@ export default function App({ isAuthenticated = true }) {
       <Route path={ROUTES.AUTH_CALLBACK} element={<AuthCallbackPage />} />
 
       <Route element={<ProtectedRoute isAuthenticated={isAuthenticated} />}>
-        <Route element={<BaseLayout />}>
-          <Route path={ROUTES.CUSTOMERS} element={<CustomerListPage />} />
-          <Route path={ROUTES.CUSTOMER_DETAIL} element={<CustomerDetailPage />} />
-          <Route path={ROUTES.SALES} element={<SalesPage />} />
-          <Route path={ROUTES.PRODUCTS} element={<ProductCataloguePage />} />
+        <Route element={<AppShell />}>
+          <Route
+            path={ROUTES.CUSTOMERS}
+            element={
+              <RightGate rightCode={RIGHTS.CUST_VIEW}>
+                <CustomerListPage />
+              </RightGate>
+            }
+          />
+          <Route
+            path={ROUTES.CUSTOMER_DETAIL}
+            element={
+              <RightGate rightCode={RIGHTS.CUST_VIEW}>
+                <CustomerDetailPage />
+              </RightGate>
+            }
+          />
+          <Route
+            path={ROUTES.SALES}
+            element={
+              <RightGate rightCode={RIGHTS.SALES_VIEW}>
+                <SalesPage />
+              </RightGate>
+            }
+          />
+          <Route
+            path={ROUTES.PRODUCTS}
+            element={
+              <RightGate rightCode={RIGHTS.PROD_VIEW}>
+                <ProductCataloguePage />
+              </RightGate>
+            }
+          />
           <Route
             path={ROUTES.DELETED_CUSTOMERS}
-            element={<DeletedCustomersPage />}
+            element={
+              <RightGate rightCode={RIGHTS.ADM_USER}>
+                <DeletedCustomersPage />
+              </RightGate>
+            }
           />
-          <Route path={ROUTES.ADMIN} element={<AdminPage />} />
+          <Route
+            path={ROUTES.ADMIN}
+            element={
+              <RightGate rightCode={RIGHTS.ADM_USER}>
+                <AdminPage />
+              </RightGate>
+            }
+          />
           <Route
             path={ROUTES.REPORTS_CUSTOMER_SALES}
-            element={<CustomerSalesReportPage />}
+            element={
+              <RightGate rightCode={RIGHTS.SALES_VIEW}>
+                <CustomerSalesReportPage />
+              </RightGate>
+            }
           />
           <Route
             path={ROUTES.REPORTS_TOP_CUSTOMERS}
-            element={<TopCustomersReportPage />}
+            element={
+              <RightGate rightCode={RIGHTS.SALES_VIEW}>
+                <TopCustomersReportPage />
+              </RightGate>
+            }
           />
           <Route
             path={ROUTES.REPORTS_PRODUCT_REVENUE}
-            element={<ProductRevenuePage />}
+            element={
+              <RightGate rightCode={RIGHTS.SALES_VIEW}>
+                <ProductRevenuePage />
+              </RightGate>
+            }
           />
         </Route>
       </Route>
