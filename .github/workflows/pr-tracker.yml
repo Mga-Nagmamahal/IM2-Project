@@ -1,0 +1,36 @@
+name: Deliverable Progress Tracker
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - dev
+
+permissions:
+  pull-requests: write
+
+jobs:
+  comment-progress:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Calculate Deliverable Number & Comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            const branch = context.payload.pull_request.head.ref;
+            // Offset of 8 accounts for the 8 closed PRs prior to the restart (#31 == Deliverable 23)
+            const deliverableNum = prNumber - 8;
+            const nextNum = deliverableNum + 1;
+
+            const body = deliverableNum < 51
+              ? `**Sprint Deliverable Progress:** **${deliverableNum} / 51** merged into \`dev\` (\`${branch}\`).\n\nNext in sequence: **Deliverable ${nextNum} / 51**.`
+              : `**Sprint Deliverable Progress:** **51 / 51** merged into \`dev\` (\`${branch}\`).\n\nAll sprint deliverables complete — ready for final release PR (\`dev\` → \`main\`).`;
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body
+            });
