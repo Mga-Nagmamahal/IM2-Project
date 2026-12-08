@@ -8,6 +8,7 @@ import {
 } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
 import RightGate from '../components/RightGate';
+import SalesHistoryPanel from '../components/SalesHistoryPanel';
 import CustomerFormModal, {
   CustomerActionConfirmModal,
 } from '../components/customers/CustomerFormModal';
@@ -435,93 +436,99 @@ export default function CustomerDetailPage({
           </Link>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-6 py-4">
-            <div>
-              <h3 className="text-lg font-semibold text-slate-900">
-                {customer.custname || '—'}
-              </h3>
-              <p className="mt-0.5 font-mono text-xs text-slate-500">
-                {customer.custno}
-              </p>
+        <div className="space-y-4">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-6 py-4">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">
+                  {customer.custname || '—'}
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-slate-500">
+                  {customer.custno}
+                </p>
+              </div>
+
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
+                  status
+                )}`}
+              >
+                {status}
+              </span>
             </div>
 
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
-                status
-              )}`}
-            >
-              {status}
-            </span>
+            <dl className="grid grid-cols-1 divide-y divide-slate-200 sm:grid-cols-2 sm:divide-y-0">
+              <div className="border-b border-slate-200 px-6 py-4 sm:border-r">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Customer No
+                </dt>
+                <dd className="mt-1 font-mono text-sm font-semibold text-slate-900">
+                  {customer.custno}
+                </dd>
+              </div>
+
+              <div className="border-b border-slate-200 px-6 py-4">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Customer Name
+                </dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {customer.custname || '—'}
+                </dd>
+              </div>
+
+              <div className="border-b border-slate-200 px-6 py-4 sm:border-r">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Address
+                </dt>
+                <dd className="mt-1 text-sm text-slate-700">
+                  {customer.address || '—'}
+                </dd>
+              </div>
+
+              <div className="border-b border-slate-200 px-6 py-4">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Payment Term
+                </dt>
+                <dd className="mt-1 text-sm text-slate-900">
+                  {payterm ? (
+                    <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                      {payterm}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </dd>
+              </div>
+
+              <div className="px-6 py-4 sm:border-r sm:border-slate-200">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Status
+                </dt>
+                <dd className="mt-1">
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
+                      status
+                    )}`}
+                  >
+                    {status}
+                  </span>
+                </dd>
+              </div>
+
+              <div className="px-6 py-4">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Audit Stamp
+                </dt>
+                <dd className="mt-1 font-mono text-xs text-slate-600">
+                  {customer.stamp || '—'}
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          <dl className="grid grid-cols-1 divide-y divide-slate-200 sm:grid-cols-2 sm:divide-y-0">
-            <div className="border-b border-slate-200 px-6 py-4 sm:border-r">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Customer No
-              </dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                {customer.custno}
-              </dd>
-            </div>
-
-            <div className="border-b border-slate-200 px-6 py-4">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Customer Name
-              </dt>
-              <dd className="mt-1 text-sm font-medium text-slate-900">
-                {customer.custname || '—'}
-              </dd>
-            </div>
-
-            <div className="border-b border-slate-200 px-6 py-4 sm:border-r">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Address
-              </dt>
-              <dd className="mt-1 text-sm text-slate-700">
-                {customer.address || '—'}
-              </dd>
-            </div>
-
-            <div className="border-b border-slate-200 px-6 py-4">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Payment Term
-              </dt>
-              <dd className="mt-1 text-sm text-slate-900">
-                {payterm ? (
-                  <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                    {payterm}
-                  </span>
-                ) : (
-                  <span className="text-slate-400">—</span>
-                )}
-              </dd>
-            </div>
-
-            <div className="px-6 py-4 sm:border-r sm:border-slate-200">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Status
-              </dt>
-              <dd className="mt-1">
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
-                    status
-                  )}`}
-                >
-                  {status}
-                </span>
-              </dd>
-            </div>
-
-            <div className="px-6 py-4">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Audit Stamp
-              </dt>
-              <dd className="mt-1 font-mono text-xs text-slate-600">
-                {customer.stamp || '—'}
-              </dd>
-            </div>
-          </dl>
+          <RightGate rightCode={RIGHTS.SALES_VIEW} fallback={false}>
+            <SalesHistoryPanel custNo={customer.custno} />
+          </RightGate>
         </div>
       )}
 
