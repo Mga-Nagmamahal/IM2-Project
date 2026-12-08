@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { RIGHTS, ROUTES } from './constants/cmsContract';
+import { RIGHTS, ROUTES, USER_TYPES } from './constants/cmsContract';
 import ErrorBoundary from './components/ErrorBoundary';
 import ProtectedRoute from './components/ProtectedRoute';
 import RightGate from './components/RightGate';
@@ -17,6 +17,11 @@ import AdminPage from './pages/AdminPage';
 import CustomerSalesReportPage from './pages/CustomerSalesReportPage';
 import TopCustomersReportPage from './pages/TopCustomersReportPage';
 import ProductRevenuePage from './pages/ProductRevenuePage';
+
+const DELETED_CUSTOMERS_ALLOWED_ROLES = [
+  USER_TYPES.ADMIN,
+  USER_TYPES.SUPERADMIN,
+];
 
 export default function App({ isAuthenticated } = {}) {
   return (
@@ -63,9 +68,14 @@ export default function App({ isAuthenticated } = {}) {
             <Route
               path={ROUTES.DELETED_CUSTOMERS}
               element={
-                <RightGate rightCode={RIGHTS.ADM_USER}>
+                <ProtectedRoute
+                  isAuthenticated={isAuthenticated}
+                  allowedRoles={DELETED_CUSTOMERS_ALLOWED_ROLES}
+                  redirectTo={ROUTES.CUSTOMERS}
+                  roleRedirectTo={ROUTES.CUSTOMERS}
+                >
                   <DeletedCustomersPage />
-                </RightGate>
+                </ProtectedRoute>
               }
             />
             <Route

@@ -327,7 +327,7 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     expect(screen.getByText('Login Target')).toBeInTheDocument();
   });
 
-  it('enforces RightGate on ADMIN and DELETED_CUSTOMERS for USER without ADM_USER right', () => {
+  it('enforces RightGate on ADMIN and redirects USER from DELETED_CUSTOMERS to CUSTOMERS', () => {
     const userRights = new Set([
       RIGHTS.CUST_VIEW,
       RIGHTS.SALES_VIEW,
@@ -348,7 +348,9 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     unmount();
 
     const { unmount: unmountDeleted } = renderAt(ROUTES.DELETED_CUSTOMERS);
-    expect(screen.getByRole('alert')).toHaveTextContent(/Access Denied/i);
+    expect(
+      screen.getByRole('heading', { name: /^Customers$/i })
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: /^Deleted Customers$/i })
     ).not.toBeInTheDocument();
