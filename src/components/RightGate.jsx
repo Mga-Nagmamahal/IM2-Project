@@ -1,6 +1,8 @@
 import { Link, Navigate, Outlet, useInRouterContext } from 'react-router-dom';
 import { RIGHTS, ROUTES, USER_TYPES } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
+import { useRights } from '../context/UserRightsContext';
+import LoadingSpinner from './LoadingSpinner';
 
 const DEFAULT_USER_RIGHTS = new Set([
   RIGHTS.CUST_VIEW,
@@ -35,33 +37,20 @@ function useSafeAuth() {
   }
 }
 
-function LoadingSpinner() {
-  return (
-    <svg
-      className="h-6 w-6 animate-spin text-slate-900"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"
-      />
-    </svg>
-  );
+function useSafeRights() {
+  try {
+    return useRights();
+  } catch (err) {
+    if (err instanceof Error && /UserRightsProvider/i.test(err.message)) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 /**
- * Right-based authorization gate reading hasRight(rightCode) and isSuperAdmin from useAuth().
+ * Right-based authorization gate reading dynamic rights from useRights() when mounted
+ * inside UserRightsProvider, with a safe fallback to useAuth() for isolated unit tests.
  */
 export function RightGate({
   rightCode,
@@ -70,44 +59,47 @@ export function RightGate({
   redirectTo = null,
   children,
 }) {
-  const { hasRight, isSuperAdmin, loading, profile, rights } = useSafeAuth();
+  const rightsContext = useSafeRights();
+  const auth = useSafeAuth();
   const inRouter = useInRouterContext();
   const requiredRight = rightCode ?? right;
 
+  const hasRightsContext = Boolean(rightsContext);
+  const loading = Boolean(
+    hasRightsContext ? rightsContext.loading || auth.loading : auth.loading
+  );
+
   if (loading) {
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex min-h-[12rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-      >
-        <div className="flex flex-col items-center gap-3 text-center">
-          <LoadingSpinner />
-          <p className="text-sm font-medium text-slate-700">
-            Checking permissions...
-          </p>
-        </div>
+      <div className="flex min-h-[12rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <LoadingSpinner label="Checking permissions..." />
       </div>
     );
   }
 
-  const resolvedIsSuperAdmin =
-    typeof isSuperAdmin === 'boolean'
-      ? isSuperAdmin
-      : profile?.user_type === USER_TYPES.SUPERADMIN;
+  const resolvedIsSuperAdmin = hasRightsContext
+    ? typeof rightsContext.isSuperAdmin === 'boolean'
+      ? rightsContext.isSuperAdmin
+      : auth.profile?.user_type === USER_TYPES.SUPERADMIN
+    : typeof auth.isSuperAdmin === 'boolean'
+      ? auth.isSuperAdmin
+      : auth.profile?.user_type === USER_TYPES.SUPERADMIN;
+
+  const activeHasRight = hasRightsContext ? rightsContext.hasRight : auth.hasRight;
+  const activeRights = hasRightsContext ? rightsContext.rights : auth.rights;
 
   let isAuthorized = false;
   if (resolvedIsSuperAdmin) {
     isAuthorized = true;
   } else if (!requiredRight) {
     isAuthorized = false;
-  } else if (typeof hasRight === 'function') {
-    isAuthorized = Boolean(hasRight(requiredRight));
-  } else if (rights && typeof rights === 'object') {
-    isAuthorized = Boolean(rights[requiredRight]);
-  } else if (profile?.user_type === USER_TYPES.ADMIN) {
+  } else if (typeof activeHasRight === 'function') {
+    isAuthorized = Boolean(activeHasRight(requiredRight));
+  } else if (activeRights && typeof activeRights === 'object') {
+    isAuthorized = Boolean(activeRights[requiredRight]);
+  } else if (!hasRightsContext && auth.profile?.user_type === USER_TYPES.ADMIN) {
     isAuthorized = DEFAULT_ADMIN_RIGHTS.has(requiredRight);
-  } else if (profile?.user_type === USER_TYPES.USER) {
+  } else if (!hasRightsContext && auth.profile?.user_type === USER_TYPES.USER) {
     isAuthorized = DEFAULT_USER_RIGHTS.has(requiredRight);
   }
 
