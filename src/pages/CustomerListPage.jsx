@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   PAY_TERMS,
   RECORD_STATUS,
@@ -8,6 +8,7 @@ import {
   USER_TYPES,
 } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
+import { useRights } from '../context/UserRightsContext';
 import RightGate from '../components/RightGate';
 import CustomerFormModal, {
   CustomerActionConfirmModal,
@@ -51,6 +52,7 @@ function useSafeAuth() {
       return {
         hasRight: undefined,
         isSuperAdmin: false,
+        loading: false,
         profile: null,
         rights: null,
       };
@@ -59,18 +61,44 @@ function useSafeAuth() {
   }
 }
 
-function resolveIsSuperAdmin(auth) {
+function useSafeRights() {
+  try {
+    return useRights();
+  } catch (err) {
+    if (err instanceof Error && /UserRightsProvider/i.test(err.message)) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+function resolveIsSuperAdmin(auth, rightsContext) {
+  if (rightsContext) {
+    if (typeof rightsContext.isSuperAdmin === 'boolean') {
+      return rightsContext.isSuperAdmin;
+    }
+    return auth?.profile?.user_type === USER_TYPES.SUPERADMIN;
+  }
   if (typeof auth?.isSuperAdmin === 'boolean') {
     return auth.isSuperAdmin;
   }
   return auth?.profile?.user_type === USER_TYPES.SUPERADMIN;
 }
 
-function resolveHasRight(auth, rightCode) {
-  if (resolveIsSuperAdmin(auth)) {
+function resolveHasRight(auth, rightsContext, rightCode) {
+  if (resolveIsSuperAdmin(auth, rightsContext)) {
     return true;
   }
   if (!rightCode) {
+    return false;
+  }
+  if (rightsContext) {
+    if (typeof rightsContext.hasRight === 'function') {
+      return Boolean(rightsContext.hasRight(rightCode));
+    }
+    if (rightsContext.rights && typeof rightsContext.rights === 'object') {
+      return Number(rightsContext.rights[rightCode]) === 1;
+    }
     return false;
   }
   if (typeof auth?.hasRight === 'function') {
@@ -146,12 +174,26 @@ export default function CustomerListPage({
   searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS,
 } = {}) {
   const auth = useSafeAuth();
-  const isSuperAdmin = resolveIsSuperAdmin(auth);
+  const rightsContext = useSafeRights();
+  const [searchParams] = useSearchParams();
+  const rightsLoading = Boolean(
+    rightsContext ? rightsContext.loading || auth?.loading : auth?.loading
+  );
+  const isSuperAdmin = resolveIsSuperAdmin(auth, rightsContext);
   const userType = auth?.profile?.user_type;
-  const canViewDeleted =
-    isSuperAdmin ||
-    userType === USER_TYPES.ADMIN ||
-    resolveHasRight(auth, RIGHTS.ADM_USER);
+  const isAdminOrSuperAdmin =
+    userType === USER_TYPES.ADMIN || userType === USER_TYPES.SUPERADMIN;
+
+  const canAdd =
+    !rightsLoading && resolveHasRight(auth, rightsContext, RIGHTS.CUST_ADD);
+  const canEdit =
+    !rightsLoading && resolveHasRight(auth, rightsContext, RIGHTS.CUST_EDIT);
+  const canDelete =
+    !rightsLoading && resolveHasRight(auth, rightsContext, RIGHTS.CUST_DEL);
+  const canRestore =
+    !rightsLoading &&
+    isAdminOrSuperAdmin &&
+    (isSuperAdmin || resolveHasRight(auth, rightsContext, RIGHTS.ADM_USER));
 
   const [customers, setCustomers] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -179,7 +221,10 @@ export default function CustomerListPage({
 
   const actorUsername = resolveActorUsername(auth);
   const requestIdRef = useRef(0);
-  const effectiveStatus = canViewDeleted ? statusFilter : RECORD_STATUS.ACTIVE;
+  const handledUrlActionRef = useRef('');
+  const effectiveStatus = isAdminOrSuperAdmin
+    ? statusFilter
+    : RECORD_STATUS.ACTIVE;
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -257,6 +302,15 @@ export default function CustomerListPage({
     };
   }, [debouncedSearch, effectiveStatus, paytermFilter, page, pageSize, reloadToken]);
 
+  const visibleCustomers = useMemo(() => {
+    if (isAdminOrSuperAdmin) {
+      return customers;
+    }
+    return customers.filter(
+      (customer) => customer?.record_status !== RECORD_STATUS.INACTIVE
+    );
+  }, [customers, isAdminOrSuperAdmin]);
+
   const totalPages = useMemo(() => {
     if (totalCount <= 0) {
       return 1;
@@ -270,7 +324,7 @@ export default function CustomerListPage({
   const hasActiveFilters = Boolean(
     debouncedSearch ||
       paytermFilter ||
-      (canViewDeleted && effectiveStatus !== RECORD_STATUS.ACTIVE)
+      (isAdminOrSuperAdmin && effectiveStatus !== RECORD_STATUS.ACTIVE)
   );
 
   const handleSearchSubmit = useCallback(
@@ -310,59 +364,168 @@ export default function CustomerListPage({
     setReloadToken((prev) => prev + 1);
   }, []);
 
+  useEffect(() => {
+    if (formModal.isOpen) {
+      if (formModal.mode === 'create' && !canAdd) {
+        setFormModal({ isOpen: false, mode: 'create', customer: null });
+      } else if (formModal.mode === 'edit' && !canEdit) {
+        setFormModal({ isOpen: false, mode: 'create', customer: null });
+      }
+    }
+    if (confirmModal.isOpen) {
+      if (confirmModal.action === 'DELETE' && !canDelete) {
+        setConfirmError('');
+        setConfirmModal({ isOpen: false, action: null, customer: null });
+      } else if (confirmModal.action === 'RESTORE' && !canRestore) {
+        setConfirmError('');
+        setConfirmModal({ isOpen: false, action: null, customer: null });
+      }
+    }
+  }, [
+    formModal.isOpen,
+    formModal.mode,
+    confirmModal.isOpen,
+    confirmModal.action,
+    canAdd,
+    canEdit,
+    canDelete,
+    canRestore,
+  ]);
+
+  const urlAction = (
+    searchParams.get('action') ||
+    searchParams.get('modal') ||
+    ''
+  )
+    .trim()
+    .toLowerCase();
+  const urlCustno = (searchParams.get('custno') || '').trim();
+
+  useEffect(() => {
+    if (!urlAction) {
+      handledUrlActionRef.current = '';
+      return;
+    }
+    if (rightsLoading) {
+      return;
+    }
+
+    const actionKey = `${urlAction}|${urlCustno}`;
+    if (handledUrlActionRef.current === actionKey) {
+      return;
+    }
+
+    if (urlAction === 'add' || urlAction === 'create') {
+      handledUrlActionRef.current = actionKey;
+      if (canAdd) {
+        setFormModal({ isOpen: true, mode: 'create', customer: null });
+      }
+      return;
+    }
+
+    if (loading) {
+      return;
+    }
+
+    const targetCustomer = urlCustno
+      ? visibleCustomers.find((item) => item.custno === urlCustno)
+      : visibleCustomers[0];
+
+    handledUrlActionRef.current = actionKey;
+
+    if (urlAction === 'edit') {
+      if (canEdit && targetCustomer) {
+        setFormModal({ isOpen: true, mode: 'edit', customer: targetCustomer });
+      }
+      return;
+    }
+
+    if (urlAction === 'delete') {
+      if (
+        canDelete &&
+        targetCustomer &&
+        targetCustomer.record_status !== RECORD_STATUS.INACTIVE
+      ) {
+        setConfirmError('');
+        setConfirmModal({
+          isOpen: true,
+          action: 'DELETE',
+          customer: targetCustomer,
+        });
+      }
+    }
+  }, [
+    urlAction,
+    urlCustno,
+    rightsLoading,
+    loading,
+    visibleCustomers,
+    canAdd,
+    canEdit,
+    canDelete,
+  ]);
+
   const handleAddClick = useCallback(() => {
+    if (!canAdd) {
+      return;
+    }
     if (typeof onAddCustomer === 'function') {
       onAddCustomer();
       return;
     }
-    if (!resolveHasRight(auth, RIGHTS.CUST_ADD)) {
-      return;
-    }
     setFormModal({ isOpen: true, mode: 'create', customer: null });
-  }, [auth, onAddCustomer]);
+  }, [canAdd, onAddCustomer]);
 
   const handleEditClick = useCallback(
     (customer) => {
+      if (!canEdit || !customer) {
+        return;
+      }
       if (typeof onEditCustomer === 'function') {
         onEditCustomer(customer);
         return;
       }
-      if (!resolveHasRight(auth, RIGHTS.CUST_EDIT)) {
-        return;
-      }
       setFormModal({ isOpen: true, mode: 'edit', customer });
     },
-    [auth, onEditCustomer]
+    [canEdit, onEditCustomer]
   );
 
   const handleDeleteClick = useCallback(
     (customer) => {
-      if (typeof onDeleteCustomer === 'function') {
-        onDeleteCustomer(customer);
+      if (
+        !canDelete ||
+        !customer ||
+        customer.record_status === RECORD_STATUS.INACTIVE
+      ) {
         return;
       }
-      if (!resolveHasRight(auth, RIGHTS.CUST_DEL)) {
+      if (typeof onDeleteCustomer === 'function') {
+        onDeleteCustomer(customer);
         return;
       }
       setConfirmError('');
       setConfirmModal({ isOpen: true, action: 'DELETE', customer });
     },
-    [auth, onDeleteCustomer]
+    [canDelete, onDeleteCustomer]
   );
 
   const handleRestoreClick = useCallback(
     (customer) => {
-      if (typeof onRestoreCustomer === 'function') {
-        onRestoreCustomer(customer);
+      if (
+        !canRestore ||
+        !customer ||
+        customer.record_status !== RECORD_STATUS.INACTIVE
+      ) {
         return;
       }
-      if (!(isSuperAdmin || resolveHasRight(auth, RIGHTS.ADM_USER))) {
+      if (typeof onRestoreCustomer === 'function') {
+        onRestoreCustomer(customer);
         return;
       }
       setConfirmError('');
       setConfirmModal({ isOpen: true, action: 'RESTORE', customer });
     },
-    [auth, isSuperAdmin, onRestoreCustomer]
+    [canRestore, onRestoreCustomer]
   );
 
   const handleFormClose = useCallback(() => {
@@ -384,6 +547,14 @@ export default function CustomerListPage({
 
   const handleConfirmAction = useCallback(async () => {
     if (!confirmModal.customer || !confirmModal.action || confirmLoading) {
+      return;
+    }
+
+    const isAllowed =
+      confirmModal.action === 'DELETE' ? canDelete : canRestore;
+    if (!isAllowed) {
+      setConfirmError('');
+      setConfirmModal({ isOpen: false, action: null, customer: null });
       return;
     }
 
@@ -421,7 +592,13 @@ export default function CustomerListPage({
       );
       setConfirmLoading(false);
     }
-  }, [confirmModal, confirmLoading, actorUsername]);
+    }, [
+      confirmModal,
+      confirmLoading,
+      actorUsername,
+      canDelete,
+      canRestore,
+    ]);
 
   return (
     <section className="space-y-4">
@@ -435,15 +612,17 @@ export default function CustomerListPage({
           </p>
         </div>
 
-        <RightGate rightCode={RIGHTS.CUST_ADD} fallback={false}>
-          <button
-            type="button"
-            onClick={handleAddClick}
-            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2"
-          >
-            Add Customer
-          </button>
-        </RightGate>
+        {canAdd && (
+          <RightGate rightCode={RIGHTS.CUST_ADD} fallback={false}>
+            <button
+              type="button"
+              onClick={handleAddClick}
+              className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2"
+            >
+              Add Customer
+            </button>
+          </RightGate>
+        )}
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -488,7 +667,7 @@ export default function CustomerListPage({
             </select>
           </form>
 
-          {canViewDeleted && (
+          {isAdminOrSuperAdmin && (
             <div
               role="tablist"
               aria-label="Customer status filter"
@@ -548,7 +727,7 @@ export default function CustomerListPage({
               </p>
             </div>
           </div>
-        ) : !error && customers.length === 0 ? (
+        ) : !error && visibleCustomers.length === 0 ? (
           <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
             <p className="text-base font-semibold text-slate-900">
               No customers found
@@ -568,7 +747,7 @@ export default function CustomerListPage({
               </button>
             )}
           </div>
-        ) : customers.length > 0 ? (
+        ) : visibleCustomers.length > 0 ? (
           <>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -586,12 +765,12 @@ export default function CustomerListPage({
                     <th scope="col" className="px-4 py-3 whitespace-nowrap">
                       Payment Term
                     </th>
-                    {canViewDeleted && (
+                    {isAdminOrSuperAdmin && (
                       <th scope="col" className="px-4 py-3 whitespace-nowrap">
                         Status
                       </th>
                     )}
-                    {canViewDeleted && (
+                    {isAdminOrSuperAdmin && (
                       <th scope="col" className="px-4 py-3 whitespace-nowrap">
                         Audit Stamp
                       </th>
@@ -605,7 +784,7 @@ export default function CustomerListPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
-                  {customers.map((customer) => {
+                  {visibleCustomers.map((customer) => {
                     const payterm = getCustomerPayterm(customer);
                     const isInactive =
                       customer.record_status === RECORD_STATUS.INACTIVE;
@@ -642,7 +821,7 @@ export default function CustomerListPage({
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        {canViewDeleted && (
+                        {isAdminOrSuperAdmin && (
                           <td className="px-4 py-3 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
@@ -653,7 +832,7 @@ export default function CustomerListPage({
                             </span>
                           </td>
                         )}
-                        {canViewDeleted && (
+                        {isAdminOrSuperAdmin && (
                           <td className="px-4 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
                             {customer.stamp || '—'}
                           </td>
@@ -667,21 +846,23 @@ export default function CustomerListPage({
                               View
                             </Link>
 
-                            <RightGate
-                              rightCode={RIGHTS.CUST_EDIT}
-                              fallback={false}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => handleEditClick(customer)}
-                                aria-label={`Edit ${displayName}`}
-                                className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                            {canEdit && (
+                              <RightGate
+                                rightCode={RIGHTS.CUST_EDIT}
+                                fallback={false}
                               >
-                                Edit
-                              </button>
-                            </RightGate>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditClick(customer)}
+                                  aria-label={`Edit ${displayName}`}
+                                  className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                                >
+                                  Edit
+                                </button>
+                              </RightGate>
+                            )}
 
-                            {!isInactive && (
+                            {!isInactive && canDelete && (
                               <RightGate
                                 rightCode={RIGHTS.CUST_DEL}
                                 fallback={false}
@@ -697,7 +878,7 @@ export default function CustomerListPage({
                               </RightGate>
                             )}
 
-                            {canViewDeleted && isInactive && (
+                            {isAdminOrSuperAdmin && isInactive && canRestore && (
                               <RightGate
                                 rightCode={RIGHTS.ADM_USER}
                                 fallback={false}
@@ -760,7 +941,10 @@ export default function CustomerListPage({
       </div>
 
       <CustomerFormModal
-        isOpen={formModal.isOpen}
+        isOpen={
+          formModal.isOpen &&
+          (formModal.mode === 'edit' ? canEdit : canAdd)
+        }
         mode={formModal.mode}
         customer={formModal.customer}
         actorUsername={actorUsername}
@@ -769,7 +953,14 @@ export default function CustomerListPage({
       />
 
       <CustomerActionConfirmModal
-        isOpen={confirmModal.isOpen}
+        isOpen={
+          confirmModal.isOpen &&
+          (confirmModal.action === 'DELETE'
+            ? canDelete
+            : confirmModal.action === 'RESTORE'
+              ? canRestore
+              : false)
+        }
         action={confirmModal.action}
         customer={confirmModal.customer}
         loading={confirmLoading}
