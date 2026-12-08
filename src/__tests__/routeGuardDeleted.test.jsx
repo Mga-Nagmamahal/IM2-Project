@@ -19,8 +19,10 @@ vi.mock('../context/AuthContext', () => ({
 
 vi.mock('../services/customerService', () => ({
   listCustomers: listCustomersMock,
+  getCustomers: listCustomersMock,
   softDeleteCustomer: vi.fn(),
   restoreCustomer: vi.fn(),
+  recoverCustomer: vi.fn(),
 }));
 
 import App from '../App.jsx';
