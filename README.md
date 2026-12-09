@@ -1,88 +1,50 @@
-# Employee Management System
+# HOPE, Inc. CMS
 
-A web-based **Employee Management System (EMS)** designed to simplify employee information management through a centralized platform with CRUD (Create, Read, Update, Delete) operations and role-based access control.
+Customer Management System built with Vite, React 18, React Router v6, Tailwind CSS v4, and Supabase.
 
-The system provides different levels of access to ensure that employee records and administrative functions are managed securely and efficiently.
+## Branch Protection & Git Workflow
 
-## Features
-
-- **Employee Management (CRUD)**
-  - Create new employee records.
-  - View and search employee information.
-  - Update existing employee details.
-  - Delete employee records.
-
-- **Role-Based Access Control**
-  - Super Admin – Highest level of system authority with full administrative access.
-  - Admin – Manages employee records and oversees assigned administrative tasks.
-  - Employee – Has limited access to view permitted information.
-
-- **User Authentication**
-  - Secure login and logout.
-  - Account and session management.
-  - Access restrictions based on assigned roles.
-
-- **Dashboard**
-  - Centralized overview of the system.
-  - Employee statistics and management overview.
-  - Role-specific dashboard access.
-
-## User Roles and Permissions
-
-| Feature | Super Admin | Admin | Employee |
-|---|:---:|:---:|:---:|
-| Access Dashboard | ✓ | ✓ | ✓ |
-| View Employees | ✓ | ✓ | Limited |
-| Add Employees | ✓ | ✓ | ✗ |
-| Edit Employees | ✓ | ✓ | ✗ |
-| Delete Employees | ✓ | ✓ | ✗ |
-| Manage Admin Accounts | ✓ | ✗ | ✗ |
-| Manage User Roles | ✓ | ✗ | ✗ |
-| System Administration | ✓ | ✗ | ✗ |
-
-### Role Hierarchy
-
-1. **Super Admin** – Has complete control over the system, including user administration, role assignments, employee records, and system-wide management.
-2. **Admin** – Handles employee records and administrative operations but cannot manage Super Admin accounts or system-wide permissions.
-3. **Employee** – Has restricted access to permitted employee information and features.
-
-## Technology Stack
-
-*Update this section based on the technologies used in the project.*
-
-- Frontend: HTML, CSS, JavaScript
-- Backend: PHP
-- Database: MySQL
-- Development Environment: XAMPP
-- Version Control: Git and GitHub
-
-## Project Structure
+All code changes follow the guarded promotion pipeline:
 
 ```text
-employee-management-system/
-│
-├── config/
-│   └── database.php
-│
-├── assets/
-│   ├── css/
-│   ├── js/
-│   └── images/
-│
-├── auth/
-│   ├── login.php
-│   └── logout.php
-│
-├── dashboard/
-│   └── index.php
-│
-├── employees/
-│   ├── index.php
-│   ├── add.php
-│   ├── edit.php
-│   └── delete.php
-│
-├── users/
-│
-├── index.php
-└── README.md
+feature/* -> dev -> release PR -> main
+```
+
+### Branch Roles
+
+- **`main`** — Production-ready release branch. Accepts merges **only** from `dev` via a Release PR.
+- **`dev`** — Active integration branch. Accepts merges **only** from topic branches via Pull Request.
+- **`feature/*`** *(and sprint prefixes such as `feat/*`, `fix/*`, `chore/*`, `db/*`, `test/*`, `docs/*`)* — Short-lived working branches created from `dev` for a single PR in `SPEC.md`.
+
+### Pull Request Workflow
+
+1. **Sync `dev` and create a topic branch:**
+   ```bash
+   git checkout dev
+   git pull origin dev
+   git checkout -b feature/<short-name>
+   ```
+2. **Implement and verify locally:**
+   - Keep changes scoped to a single PR.
+   - Ensure `npm run build` and `npm test` pass with zero `console.log` statements in `src/`.
+3. **Open a Pull Request into `dev`:**
+   - Target `dev` (never `main` directly from a feature branch).
+   - Fill out all sections of `.github/pull_request_template.md`: **What changed**, **Why**, **How to test**, and **Checklist**.
+4. **Review and merge to `dev`:**
+   - Wait for peer review approval and passing checks, then merge into `dev` and delete the merged topic branch.
+5. **Promote `dev` to `main` via Release PR:**
+   - Once a sprint or milestone on `dev` is verified, open a **Release PR** from `dev` into `main`, complete final review and checks, and merge into `main`.
+
+### Recommended GitHub Branch Protection Rules
+
+Apply the following protections on both `main` and `dev` in GitHub Repository Settings:
+
+| Rule | `dev` | `main` |
+| --- | --- | --- |
+| Require a pull request before merging | Enabled (no direct pushes) | Enabled (Release PRs from `dev` only) |
+| Require approving reviews | At least 1 approval | At least 1 approval |
+| Dismiss stale pull request approvals when new commits are pushed | Enabled | Enabled |
+| Require status checks to pass before merging | Enabled (`npm test`, `npm run build`) | Enabled (`npm test`, `npm run build`) |
+| Require branches to be up to date before merging | Enabled | Enabled |
+| Allow force pushes | Disabled | Disabled |
+| Allow branch deletions | Disabled | Disabled |
