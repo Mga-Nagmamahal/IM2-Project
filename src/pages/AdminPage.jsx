@@ -121,6 +121,10 @@ export default function AdminPage() {
   const auth = useSafeAuth();
   const rightsContext = useSafeRights();
   const rightsLoading = Boolean(rightsContext?.loading);
+  const isSuperAdminActor = resolveIsSuperAdmin(auth, rightsContext);
+  const actorUserType = isSuperAdminActor
+    ? USER_TYPES.SUPERADMIN
+    : auth?.profile?.user_type || null;
   const canManageUsers = resolveHasAdminRight(auth, rightsContext);
   const actorUsername = resolveActorUsername(auth);
 
@@ -137,10 +141,15 @@ export default function AdminPage() {
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (!canManageUsers && selectedUser) {
+    if (
+      selectedUser &&
+      (!canManageUsers ||
+        (selectedUser.user_type === USER_TYPES.SUPERADMIN &&
+          !isSuperAdminActor))
+    ) {
       setSelectedUser(null);
     }
-  }, [canManageUsers, selectedUser]);
+  }, [canManageUsers, isSuperAdminActor, selectedUser]);
 
   useEffect(() => {
     if (rightsLoading) {
@@ -243,7 +252,11 @@ export default function AdminPage() {
         setActionError(ADMIN_RIGHT_REQUIRED_ERROR);
         return;
       }
-      if (!targetUser || targetUser.user_type === USER_TYPES.SUPERADMIN) {
+      if (!targetUser) {
+        return;
+      }
+      if (targetUser.user_type === USER_TYPES.SUPERADMIN) {
+        setActionError(SUPERADMIN_MODIFICATION_ERROR);
         return;
       }
       setSelectedUser(targetUser);
@@ -261,11 +274,11 @@ export default function AdminPage() {
         setActionError(ADMIN_RIGHT_REQUIRED_ERROR);
         return;
       }
-      if (
-        !targetUser?.userId ||
-        updatingUserId ||
-        targetUser.user_type === USER_TYPES.SUPERADMIN
-      ) {
+      if (!targetUser?.userId || updatingUserId) {
+        return;
+      }
+      if (targetUser.user_type === USER_TYPES.SUPERADMIN) {
+        setActionError(SUPERADMIN_MODIFICATION_ERROR);
         return;
       }
 
@@ -604,8 +617,16 @@ export default function AdminPage() {
       </div>
 
       <UserRightsModal
-        isOpen={canManageUsers && Boolean(selectedUser)}
+        isOpen={
+          canManageUsers &&
+          Boolean(selectedUser) &&
+          !(
+            selectedUser?.user_type === USER_TYPES.SUPERADMIN &&
+            !isSuperAdminActor
+          )
+        }
         user={selectedUser}
+        actorUserType={actorUserType}
         onClose={handleCloseRightsModal}
       />
     </section>

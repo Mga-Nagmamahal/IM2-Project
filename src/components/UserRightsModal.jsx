@@ -1,11 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MODULES, RIGHTS, USER_TYPES } from '../constants/cmsContract';
+import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from './LoadingSpinner';
 import {
   getUserRights,
   updateUserRight,
   SUPERADMIN_MODIFICATION_ERROR,
 } from '../services/adminService';
+
+export const SUPERADMIN_PROTECTED_NOTICE =
+  'SUPERADMIN accounts are protected and cannot be modified by ADMIN users.';
+
+function useSafeAuth() {
+  try {
+    return useAuth();
+  } catch (err) {
+    if (err instanceof Error && /AuthProvider/i.test(err.message)) {
+      return {
+        profile: null,
+        user: null,
+      };
+    }
+    throw err;
+  }
+}
 
 const MODULE_RIGHT_GROUPS = [
   {
@@ -95,9 +113,11 @@ function getUserTypeBadgeClasses(userType) {
 export function UserRightsModal({
   isOpen = false,
   user = null,
+  actorUserType,
   onClose,
   onRightUpdated,
 }) {
+  const auth = useSafeAuth();
   const targetUserId =
     typeof user?.userId === 'string' ? user.userId.trim() : '';
 
@@ -190,11 +210,22 @@ export function UserRightsModal({
     setReloadToken((prev) => prev + 1);
   }, []);
 
+  const resolvedActorUserType =
+    typeof actorUserType === 'string' && actorUserType.trim()
+      ? actorUserType.trim()
+      : auth?.profile?.user_type || null;
   const isTargetSuperAdmin = user?.user_type === USER_TYPES.SUPERADMIN;
+  const isActorSuperAdmin = resolvedActorUserType === USER_TYPES.SUPERADMIN;
+  const isReadOnlySuperAdmin = isTargetSuperAdmin && !isActorSuperAdmin;
 
   const handleToggleRight = useCallback(
     async (moduleCode, rightCode, rightLabel) => {
-      if (!targetUserId || isTargetSuperAdmin || updatingRights[rightCode]) {
+      if (!targetUserId || updatingRights[rightCode]) {
+        return;
+      }
+
+      if (isReadOnlySuperAdmin) {
+        setUpdateError(SUPERADMIN_PROTECTED_NOTICE);
         return;
       }
 
@@ -213,12 +244,20 @@ export function UserRightsModal({
       setStatusMessage('');
 
       try {
-        const result = await updateUserRight(
-          targetUserId,
-          moduleCode,
-          rightCode,
-          nextValue
-        );
+        const result = isTargetSuperAdmin
+          ? await updateUserRight(
+              targetUserId,
+              moduleCode,
+              rightCode,
+              nextValue,
+              resolvedActorUserType
+            )
+          : await updateUserRight(
+              targetUserId,
+              moduleCode,
+              rightCode,
+              nextValue
+            );
 
         if (result?.error) {
           setRightsMap((prev) => ({
@@ -272,8 +311,10 @@ export function UserRightsModal({
       }
     },
     [
+      isReadOnlySuperAdmin,
       isTargetSuperAdmin,
       onRightUpdated,
+      resolvedActorUserType,
       rightsMap,
       targetUserId,
       updatingRights,
@@ -318,7 +359,7 @@ export function UserRightsModal({
                   {user.user_type}
                 </span>
               )}
-              {isTargetSuperAdmin && (
+              {isReadOnlySuperAdmin && (
                 <span
                   title={SUPERADMIN_MODIFICATION_ERROR}
                   className="inline-flex items-center rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900"
@@ -338,12 +379,12 @@ export function UserRightsModal({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          {isTargetSuperAdmin && (
+          {isReadOnlySuperAdmin && (
             <div
               role="alert"
               className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
             >
-              {SUPERADMIN_MODIFICATION_ERROR}
+              {SUPERADMIN_PROTECTED_NOTICE}
             </div>
           )}
 
@@ -443,9 +484,13 @@ export function UserRightsModal({
                               role="switch"
                               aria-checked={isEnabled}
                               aria-label={`Toggle ${item.rightCode} - ${item.label}`}
-                              disabled={isTargetSuperAdmin || isUpdating}
+                              disabled={isReadOnlySuperAdmin || isUpdating}
+                              aria-disabled={isReadOnlySuperAdmin || isUpdating}
+                              aria-readonly={
+                                isReadOnlySuperAdmin ? 'true' : undefined
+                              }
                               title={
-                                isTargetSuperAdmin
+                                isReadOnlySuperAdmin
                                   ? SUPERADMIN_MODIFICATION_ERROR
                                   : `${item.rightCode}: ${isEnabled ? '1 (Enabled)' : '0 (Disabled)'}`
                               }
