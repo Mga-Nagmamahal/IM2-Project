@@ -454,8 +454,9 @@ export default function AdminPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? (
+      {(loading || !error || filteredUsers.length > 0) && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
           <div className="flex min-h-[14rem] items-center justify-center p-8">
             <LoadingSpinner label="Loading users..." />
           </div>
@@ -614,7 +615,8 @@ export default function AdminPage() {
             </div>
           </>
         ) : null}
-      </div>
+        </div>
+      )}
 
       <UserRightsModal
         isOpen={

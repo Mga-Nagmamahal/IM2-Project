@@ -227,8 +227,9 @@ export default function SalesPage({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? (
+      {(loading || !error || sales.length > 0) && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
           <div className="flex min-h-[14rem] items-center justify-center p-8">
             <LoadingSpinner label="Loading sales transactions..." />
           </div>
@@ -371,7 +372,8 @@ export default function SalesPage({
             )}
           </>
         ) : null}
-      </div>
+        </div>
+      )}
 
       <SalesDetailModal
         isOpen={Boolean(selectedSale)}

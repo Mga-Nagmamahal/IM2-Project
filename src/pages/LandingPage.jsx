@@ -399,39 +399,41 @@ export function LandingPage() {
                     </div>
 
                     <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950/50">
-                      <table className="w-full text-left text-xs">
-                        <thead className="border-b border-slate-800 bg-slate-900/80 text-slate-400">
-                          <tr>
-                            {activeModule.columns.map((col) => (
-                              <th
-                                key={col}
-                                scope="col"
-                                className="px-3 py-2 font-medium"
-                              >
-                                {col}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-800/80 text-slate-200">
-                          {activeModule.rows.map((row) => (
-                            <tr key={row[0]}>
-                              {row.map((cell, cellIdx) => (
-                                <td
-                                  key={`${row[0]}-${cellIdx}`}
-                                  className={`px-3 py-2 ${
-                                    cellIdx === 0
-                                      ? 'font-mono text-[11px] text-slate-300'
-                                      : ''
-                                  }`}
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full text-left text-xs">
+                          <thead className="border-b border-slate-800 bg-slate-900/80 text-slate-400">
+                            <tr>
+                              {activeModule.columns.map((col) => (
+                                <th
+                                  key={col}
+                                  scope="col"
+                                  className="px-3 py-2 font-medium whitespace-nowrap"
                                 >
-                                  {cell}
-                                </td>
+                                  {col}
+                                </th>
                               ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/80 text-slate-200">
+                            {activeModule.rows.map((row) => (
+                              <tr key={row[0]}>
+                                {row.map((cell, cellIdx) => (
+                                  <td
+                                    key={`${row[0]}-${cellIdx}`}
+                                    className={`px-3 py-2 whitespace-nowrap ${
+                                      cellIdx === 0
+                                        ? 'font-mono text-[11px] text-slate-300'
+                                        : ''
+                                    }`}
+                                  >
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 </section>
