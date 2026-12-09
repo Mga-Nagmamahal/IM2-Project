@@ -2,6 +2,9 @@
 
 Customer Management System built with Vite 6, React 18, React Router v6, Tailwind CSS v4 (`@tailwindcss/vite`), and Supabase (Auth + PostgreSQL with Row Level Security).
 
+## Click the link to access the website
+https://mga-nagmamahal.github.io/IM2-Project/
+
 ## Key Features & Engineering Guarantees
 
 - **Canonical 10-Table Schema:** 5 Domain tables (`customer`, `sales`, `product`, `"salesDetail"`, `"priceHist"`) + 5 Rights & Auth tables (`"user"`, `"Module"`, `user_module`, `rights`, `"UserModule_Rights"`), plus 3 read-only PostgreSQL views (`product_current_price`, `customer_sales_summary`, `product_revenue`).
