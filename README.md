@@ -2,6 +2,10 @@
 
 Customer Management System built with Vite, React 18, React Router v6, Tailwind CSS v4, and Supabase.
 
+## Live Deployment
+
+- **Production URL:** https://im-2-project-omega.vercel.app
+
 ## Branch Protection & Git Workflow
 
 All code changes follow the guarded promotion pipeline:
