@@ -1,5 +1,6 @@
 {
   "name": "hope-inc-cms",
+  "homepage": "https://mga-nagmamahal.github.io/IM2-Project/",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "predeploy": "npm run build",
+    "deploy": "gh-pages -d dist"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -22,6 +25,7 @@
     "@testing-library/react": "^16.1.0",
     "@testing-library/user-event": "^14.5.2",
     "@vitejs/plugin-react": "^4.3.4",
+    "gh-pages": "^6.3.0",
     "jsdom": "^26.0.0",
     "tailwindcss": "^4.0.0",
     "vite": "^6.2.0",
