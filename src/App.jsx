@@ -81,9 +81,19 @@ export default function App({ isAuthenticated } = {}) {
             <Route
               path={ROUTES.ADMIN}
               element={
-                <RightGate rightCode={RIGHTS.ADM_USER}>
-                  <AdminPage />
-                </RightGate>
+                <ProtectedRoute
+                  isAuthenticated={isAuthenticated}
+                  requiredRight={RIGHTS.ADM_USER}
+                  redirectTo={ROUTES.LOGIN}
+                  rightRedirectTo={ROUTES.CUSTOMERS}
+                >
+                  <RightGate
+                    rightCode={RIGHTS.ADM_USER}
+                    redirectTo={ROUTES.CUSTOMERS}
+                  >
+                    <AdminPage />
+                  </RightGate>
+                </ProtectedRoute>
               }
             />
             <Route
