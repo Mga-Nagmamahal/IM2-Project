@@ -27,12 +27,11 @@ function mapRowsToRights(rows) {
   }
 
   for (const row of rows) {
-    if (
-      row &&
-      typeof row.rightCode === 'string' &&
-      Object.prototype.hasOwnProperty.call(nextRights, row.rightCode)
-    ) {
-      nextRights[row.rightCode] = Number(row.hasRight) === 1 ? 1 : 0;
+    if (row && typeof row.rightCode === 'string') {
+      const code = row.rightCode.trim();
+      if (code) {
+        nextRights[code] = Number(row.hasRight) === 1 ? 1 : 0;
+      }
     }
   }
 
@@ -64,6 +63,7 @@ export function UserRightsProvider({ children }) {
 
   const [rights, setRights] = useState(() => createEmptyRights());
   const [rightsLoading, setRightsLoading] = useState(() => Boolean(hasActiveSession));
+  const [loadedUserId, setLoadedUserId] = useState(null);
   const [error, setError] = useState(null);
 
   const isMountedRef = useRef(true);
@@ -76,6 +76,7 @@ export function UserRightsProvider({ children }) {
       const empty = createEmptyRights();
       if (isMountedRef.current) {
         setRights(empty);
+        setLoadedUserId(null);
         setError(null);
         setRightsLoading(false);
       }
@@ -104,6 +105,7 @@ export function UserRightsProvider({ children }) {
     if (queryError) {
       const empty = createEmptyRights();
       setRights(empty);
+      setLoadedUserId(resolvedUserId);
       setError(queryError);
       setRightsLoading(false);
       return empty;
@@ -111,6 +113,7 @@ export function UserRightsProvider({ children }) {
 
     const mapped = mapRowsToRights(rows);
     setRights(mapped);
+    setLoadedUserId(resolvedUserId);
     setError(null);
     setRightsLoading(false);
     return mapped;
@@ -145,7 +148,10 @@ export function UserRightsProvider({ children }) {
     [isSuperAdmin, rights]
   );
 
-  const loading = Boolean(authLoading || rightsLoading);
+  const needsInitialLoad = Boolean(
+    hasActiveSession && resolvedUserId && loadedUserId !== resolvedUserId
+  );
+  const loading = Boolean(authLoading || rightsLoading || needsInitialLoad);
 
   const value = useMemo(
     () => ({

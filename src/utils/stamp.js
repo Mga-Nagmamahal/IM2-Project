@@ -7,7 +7,7 @@ export const STAMP_ACTIONS = Object.freeze({
   ADD: 'ADD',
   EDIT: 'EDIT',
   DELETE: 'DELETE',
-  RECOVER: 'RECOVER',
+  RESTORE: 'RESTORE',
 });
 
 const manilaFormatter = new Intl.DateTimeFormat('en-US', {

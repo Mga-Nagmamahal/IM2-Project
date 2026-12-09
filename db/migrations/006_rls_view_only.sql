@@ -1,122 +1,155 @@
 -- ============================================================================
--- HOPE, INC. CMS — MIGRATION 006: VIEW-ONLY TABLES RLS (PR #24 / SPEC #20)
--- Enables Row Level Security on the 4 view-only domain tables (public.sales,
--- public."salesDetail", public.product, public."priceHist") and enforces
--- exactly 1 SELECT-only policy for authenticated users per table, with zero
--- INSERT, UPDATE, or DELETE policies.
+-- HOPE, INC. CMS — MIGRATION 006: VIEW-ONLY TABLES, AUDIT_LOG & ACTIVE VIEWS RLS
+-- Enables Row Level Security on the 9 remaining HopeDB tables (employee,
+-- department, job, jobhistory, sales, salesdetail, product, payment, pricehist)
+-- and public.audit_log, enforces SELECT-only policies for authenticated users,
+-- sets security_invoker = true on all 10 <table>_active views, and revokes
+-- hard DELETE/TRUNCATE privileges from authenticated.
 -- ============================================================================
 
 -- ============================================================================
--- 1. ENABLE ROW LEVEL SECURITY ON ALL 4 VIEW-ONLY DOMAIN TABLES
+-- 1. ENABLE ROW LEVEL SECURITY ON THE 9 VIEW-ONLY HOPEDB TABLES + audit_log
 -- ============================================================================
 
+ALTER TABLE public.employee ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.department ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.job ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.jobhistory ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sales ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public."salesDetail" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.salesdetail ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.product ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public."priceHist" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pricehist ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================================
 -- 2. SELECT-ONLY IDEMPOTENT RLS POLICIES FOR AUTHENTICATED USERS
 -- ============================================================================
 
--- Table 1: public.sales
 DO $$
+DECLARE
+    v_tbl TEXT;
+    v_pol TEXT;
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_policies
-        WHERE schemaname = 'public'
-          AND tablename = 'sales'
-          AND policyname = 'sales_select_authenticated'
-    ) THEN
-        CREATE POLICY sales_select_authenticated
-            ON public.sales
-            FOR SELECT
-            TO authenticated
-            USING (true);
-    ELSE
-        ALTER POLICY sales_select_authenticated
-            ON public.sales
-            TO authenticated
-            USING (true);
-    END IF;
+    FOREACH v_tbl IN ARRAY ARRAY[
+        'employee',
+        'department',
+        'job',
+        'jobhistory',
+        'sales',
+        'salesdetail',
+        'product',
+        'payment',
+        'pricehist'
+    ]
+    LOOP
+        v_pol := v_tbl || '_select_authenticated';
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_policies
+            WHERE schemaname = 'public'
+              AND tablename = v_tbl
+              AND policyname = v_pol
+        ) THEN
+            EXECUTE format(
+                'CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (
+                    public.get_my_user_type() IS NOT NULL
+                    AND (
+                        public.get_my_user_type() IN (''ADMIN'', ''SUPERADMIN'')
+                        OR NOT is_deleted
+                    )
+                )',
+                v_pol,
+                v_tbl
+            );
+        ELSE
+            EXECUTE format(
+                'ALTER POLICY %I ON public.%I TO authenticated USING (
+                    public.get_my_user_type() IS NOT NULL
+                    AND (
+                        public.get_my_user_type() IN (''ADMIN'', ''SUPERADMIN'')
+                        OR NOT is_deleted
+                    )
+                )',
+                v_pol,
+                v_tbl
+            );
+        END IF;
+    END LOOP;
 END
 $$;
 
--- Table 2: public."salesDetail"
+-- audit_log: SELECT-only for ADMIN / SUPERADMIN / ADM_USER (append-only via triggers)
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1
         FROM pg_policies
         WHERE schemaname = 'public'
-          AND tablename = 'salesDetail'
-          AND policyname = 'sales_detail_select_authenticated'
+          AND tablename = 'audit_log'
+          AND policyname = 'audit_log_select_admin'
     ) THEN
-        CREATE POLICY sales_detail_select_authenticated
-            ON public."salesDetail"
+        CREATE POLICY audit_log_select_admin
+            ON public.audit_log
             FOR SELECT
             TO authenticated
-            USING (true);
+            USING (
+                public.get_my_user_type() IN ('ADMIN', 'SUPERADMIN')
+                OR public.has_right('ADM_USER')
+            );
     ELSE
-        ALTER POLICY sales_detail_select_authenticated
-            ON public."salesDetail"
+        ALTER POLICY audit_log_select_admin
+            ON public.audit_log
             TO authenticated
-            USING (true);
-    END IF;
-END
-$$;
-
--- Table 3: public.product
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_policies
-        WHERE schemaname = 'public'
-          AND tablename = 'product'
-          AND policyname = 'product_select_authenticated'
-    ) THEN
-        CREATE POLICY product_select_authenticated
-            ON public.product
-            FOR SELECT
-            TO authenticated
-            USING (true);
-    ELSE
-        ALTER POLICY product_select_authenticated
-            ON public.product
-            TO authenticated
-            USING (true);
-    END IF;
-END
-$$;
-
--- Table 4: public."priceHist"
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_policies
-        WHERE schemaname = 'public'
-          AND tablename = 'priceHist'
-          AND policyname = 'price_hist_select_authenticated'
-    ) THEN
-        CREATE POLICY price_hist_select_authenticated
-            ON public."priceHist"
-            FOR SELECT
-            TO authenticated
-            USING (true);
-    ELSE
-        ALTER POLICY price_hist_select_authenticated
-            ON public."priceHist"
-            TO authenticated
-            USING (true);
+            USING (
+                public.get_my_user_type() IN ('ADMIN', 'SUPERADMIN')
+                OR public.has_right('ADM_USER')
+            );
     END IF;
 END
 $$;
 
 -- ============================================================================
--- 3. VERIFICATION QUERY (RLS ENABLED + SELECT-ONLY POLICIES, ZERO WRITES)
+-- 3. SECURE ALL 10 <table>_active VIEWS (security_invoker + SELECT GRANTS)
+-- ============================================================================
+
+DO $$
+DECLARE
+    v_view TEXT;
+BEGIN
+    FOREACH v_view IN ARRAY ARRAY[
+        'employee_active',
+        'department_active',
+        'job_active',
+        'jobhistory_active',
+        'customer_active',
+        'sales_active',
+        'salesdetail_active',
+        'product_active',
+        'payment_active',
+        'pricehist_active'
+    ]
+    LOOP
+        EXECUTE format('ALTER VIEW public.%I SET (security_invoker = true)', v_view);
+        EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC', v_view);
+        EXECUTE format('GRANT SELECT ON public.%I TO authenticated', v_view);
+    END LOOP;
+END
+$$;
+
+-- ============================================================================
+-- 4. DEFENSE-IN-DEPTH: REVOKE HARD DELETE & TRUNCATE FROM authenticated
+-- ============================================================================
+
+REVOKE DELETE, TRUNCATE ON public.employee, public.department, public.job,
+    public.jobhistory, public.customer, public.sales, public.salesdetail,
+    public.product, public.payment, public.pricehist, public.audit_log
+FROM authenticated;
+
+GRANT SELECT ON public.audit_log TO authenticated;
+
+-- ============================================================================
+-- 5. VERIFICATION QUERY (RLS ENABLED + SELECT-ONLY POLICIES, ZERO WRITES)
 -- ============================================================================
 
 WITH view_only_policies AS (
@@ -127,7 +160,11 @@ WITH view_only_policies AS (
         cmd
     FROM pg_policies
     WHERE schemaname = 'public'
-      AND tablename IN ('sales', 'salesDetail', 'product', 'priceHist')
+      AND tablename IN (
+          'employee', 'department', 'job', 'jobhistory',
+          'sales', 'salesdetail', 'product', 'payment', 'pricehist',
+          'audit_log'
+      )
 )
 SELECT
     c.relname AS table_name,
@@ -152,6 +189,10 @@ LEFT JOIN view_only_policies AS p
   ON p.schemaname = n.nspname
  AND p.tablename = c.relname
 WHERE n.nspname = 'public'
-  AND c.relname IN ('sales', 'salesDetail', 'product', 'priceHist')
+  AND c.relname IN (
+      'employee', 'department', 'job', 'jobhistory',
+      'sales', 'salesdetail', 'product', 'payment', 'pricehist',
+      'audit_log'
+  )
 GROUP BY c.relname, c.relrowsecurity
 ORDER BY c.relname;

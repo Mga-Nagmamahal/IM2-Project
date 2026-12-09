@@ -14,9 +14,10 @@ import SalesPage from './pages/SalesPage';
 import ProductCataloguePage from './pages/ProductCataloguePage';
 import DeletedCustomersPage from './pages/DeletedCustomersPage';
 import AdminPage from './pages/AdminPage';
+import AuditLogPage from './pages/AuditLogPage';
 import CustomerSalesReportPage from './pages/CustomerSalesReportPage';
 import TopCustomersReportPage from './pages/TopCustomersReportPage';
-import ProductRevenuePage from './pages/ProductRevenuePage';
+import ProductRevenueReportPage from './pages/ProductRevenueReportPage';
 
 const DELETED_CUSTOMERS_ALLOWED_ROLES = [
   USER_TYPES.ADMIN,
@@ -81,9 +82,37 @@ export default function App({ isAuthenticated } = {}) {
             <Route
               path={ROUTES.ADMIN}
               element={
-                <RightGate rightCode={RIGHTS.ADM_USER}>
-                  <AdminPage />
-                </RightGate>
+                <ProtectedRoute
+                  isAuthenticated={isAuthenticated}
+                  requiredRight={RIGHTS.ADM_USER}
+                  redirectTo={ROUTES.LOGIN}
+                  rightRedirectTo={ROUTES.CUSTOMERS}
+                >
+                  <RightGate
+                    rightCode={RIGHTS.ADM_USER}
+                    redirectTo={ROUTES.CUSTOMERS}
+                  >
+                    <AdminPage />
+                  </RightGate>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path={ROUTES.AUDIT_LOG}
+              element={
+                <ProtectedRoute
+                  isAuthenticated={isAuthenticated}
+                  requiredRight={RIGHTS.ADM_USER}
+                  redirectTo={ROUTES.LOGIN}
+                  rightRedirectTo={ROUTES.CUSTOMERS}
+                >
+                  <RightGate
+                    rightCode={RIGHTS.ADM_USER}
+                    redirectTo={ROUTES.CUSTOMERS}
+                  >
+                    <AuditLogPage />
+                  </RightGate>
+                </ProtectedRoute>
               }
             />
             <Route
@@ -106,7 +135,7 @@ export default function App({ isAuthenticated } = {}) {
               path={ROUTES.REPORTS_PRODUCT_REVENUE}
               element={
                 <RightGate rightCode={RIGHTS.SALES_VIEW}>
-                  <ProductRevenuePage />
+                  <ProductRevenueReportPage />
                 </RightGate>
               }
             />

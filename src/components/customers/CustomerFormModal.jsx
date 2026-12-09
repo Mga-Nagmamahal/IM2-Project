@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PAY_TERMS, RECORD_STATUS } from '../../constants/cmsContract';
+import { PAY_TERMS } from '../../constants/cmsContract';
 import { useAuth } from '../../context/AuthContext';
 import { createCustomer, updateCustomer } from '../../services/customerService';
 
@@ -36,9 +36,7 @@ function resolveActorUsername(auth, explicitActor) {
 }
 
 function getInitialPayterm(customer) {
-  const rawPayterm = normalizeTrimmed(
-    customer?.payterm ?? customer?.payterms ?? ''
-  ).toUpperCase();
+  const rawPayterm = normalizeTrimmed(customer?.payterm ?? '').toUpperCase();
   if (PAY_TERMS.includes(rawPayterm)) {
     return rawPayterm;
   }
@@ -513,6 +511,7 @@ export function CustomerActionConfirmModal({
 
   const isDelete = action === 'DELETE';
   const displayName = customer.custname || customer.custno;
+  const isChildRecordBlock = /active related record/i.test(error || '');
 
   return (
     <div
@@ -549,16 +548,25 @@ export function CustomerActionConfirmModal({
 
         <p className="mt-2 text-sm text-slate-600">
           {isDelete
-            ? `Are you sure you want to deactivate ${displayName} (${customer.custno})? The customer record will be marked ${RECORD_STATUS.INACTIVE} and can be restored later by an administrator.`
-            : `Are you sure you want to restore ${displayName} (${customer.custno}) to ${RECORD_STATUS.ACTIVE} status?`}
+            ? `Are you sure you want to soft-delete ${displayName} (${customer.custno})? The customer record will be marked Deleted (is_deleted = true) and can be restored later by an administrator.`
+            : `Are you sure you want to restore ${displayName} (${customer.custno}) to Active status (is_deleted = false)?`}
         </p>
 
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+            className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
+              isChildRecordBlock
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-red-200 bg-red-50 text-red-800'
+            }`}
           >
-            {error}
+            {isChildRecordBlock && (
+              <p className="font-semibold">
+                Cannot Delete Customer — Active Related Records
+              </p>
+            )}
+            <p className={isChildRecordBlock ? 'mt-0.5' : undefined}>{error}</p>
           </div>
         )}
 

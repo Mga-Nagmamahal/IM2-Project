@@ -45,25 +45,25 @@ const SAMPLE_CUSTOMERS = [
     custname: 'Acme Trading',
     address: '123 Rizal Ave, Manila',
     payterm: '30D',
-    record_status: RECORD_STATUS.ACTIVE,
+    is_deleted: false,
     stamp: 'ADD admin 2026-12-01 09:00 AM',
   },
   {
     custno: 'C0002',
     custname: 'Beacon Supply',
     address: '456 Ayala Blvd, Makati',
-    payterms: 'COD',
-    record_status: RECORD_STATUS.ACTIVE,
+    payterm: 'COD',
+    is_deleted: false,
     stamp: 'EDIT admin 2026-12-02 02:15 PM',
   },
 ];
 
-const INACTIVE_CUSTOMER = {
+const DELETED_CUSTOMER = {
   custno: 'C0099',
   custname: 'Closed Corp',
   address: '789 Taft Ave, Pasay',
   payterm: '45D',
-  record_status: RECORD_STATUS.INACTIVE,
+  is_deleted: true,
   stamp: 'DELETE admin 2026-12-03 04:30 PM',
 };
 
@@ -114,7 +114,7 @@ describe('PR #20 CustomerListPage', () => {
     });
   });
 
-  it('shows loading state then renders customer rows including contract payterm and alias payterms', async () => {
+  it('shows loading state then renders customer rows including payterm and Audit Stamp', async () => {
     let resolveFetch;
     listCustomersMock.mockImplementationOnce(
       () =>
@@ -140,6 +140,9 @@ describe('PR #20 CustomerListPage', () => {
     expect(within(table).getByText('C0001')).toBeInTheDocument();
     expect(within(table).getByText('123 Rizal Ave, Manila')).toBeInTheDocument();
     expect(within(table).getByText('30D')).toBeInTheDocument();
+    expect(
+      within(table).getByText('ADD admin 2026-12-01 09:00 AM')
+    ).toBeInTheDocument();
 
     expect(within(table).getByText('Beacon Supply')).toBeInTheDocument();
     expect(within(table).getByText('C0002')).toBeInTheDocument();
@@ -148,7 +151,7 @@ describe('PR #20 CustomerListPage', () => {
 
     expect(listCustomersMock).toHaveBeenCalledWith({
       search: '',
-      status: RECORD_STATUS.ACTIVE,
+      status: 'ACTIVE',
       payterm: '',
       page: 1,
       pageSize: 20,
@@ -210,7 +213,7 @@ describe('PR #20 CustomerListPage', () => {
     });
   });
 
-  it('switches status tabs for ADMIN and hides status/stamp columns for standard USER', async () => {
+  it('switches Active/Deleted/All tabs for ADMIN and hides Status and Audit Stamp columns for standard USER', async () => {
     const user = userEvent.setup();
     const { unmount } = renderCustomerList();
 
@@ -221,23 +224,24 @@ describe('PR #20 CustomerListPage', () => {
     ).toBeInTheDocument();
 
     listCustomersMock.mockResolvedValueOnce({
-      data: [INACTIVE_CUSTOMER],
+      data: [DELETED_CUSTOMER],
       count: 1,
       error: null,
     });
 
-    await user.click(screen.getByRole('tab', { name: 'Inactive' }));
+    await user.click(screen.getByRole('tab', { name: 'Deleted' }));
 
     await waitFor(() => {
       expect(listCustomersMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          status: RECORD_STATUS.INACTIVE,
+          status: 'DELETED',
           page: 1,
         })
       );
     });
-    expect(await screen.findByText('Closed Corp')).toBeInTheDocument();
-    expect(screen.getByText('INACTIVE')).toBeInTheDocument();
+    const adminTable = await screen.findByRole('table');
+    expect(within(adminTable).getByText('Closed Corp')).toBeInTheDocument();
+    expect(within(adminTable).getByText('Deleted')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'All' }));
     await waitFor(() => {
@@ -263,11 +267,11 @@ describe('PR #20 CustomerListPage', () => {
     expect(
       screen.queryByRole('tablist', { name: /Customer status filter/i })
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText('ADD admin 2026-12-01 09:00 AM')
-    ).not.toBeInTheDocument();
     expect(within(table).queryByText('Status')).not.toBeInTheDocument();
     expect(within(table).queryByText('Audit Stamp')).not.toBeInTheDocument();
+    expect(
+      within(table).queryByText('ADD admin 2026-12-01 09:00 AM')
+    ).not.toBeInTheDocument();
   });
 
   it('paginates forward and backward with disabled boundary buttons', async () => {
@@ -326,7 +330,6 @@ describe('PR #20 CustomerListPage', () => {
 
     expect(await screen.findByText(/No customers found/i)).toBeInTheDocument();
 
-    // Apply a filter so Clear filters button appears on empty state
     listCustomersMock.mockResolvedValueOnce({
       data: [],
       count: 0,
@@ -348,19 +351,18 @@ describe('PR #20 CustomerListPage', () => {
     await user.click(clearFiltersBtn);
     expect(await screen.findByText('Acme Trading')).toBeInTheDocument();
 
-    // Error state & Retry
     listCustomersMock.mockResolvedValueOnce({
       data: null,
       count: 0,
       error: new Error('Database connection failed'),
     });
-    await user.click(screen.getByRole('tab', { name: 'Inactive' }));
+    await user.click(screen.getByRole('tab', { name: 'Deleted' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Database connection failed');
 
     listCustomersMock.mockResolvedValueOnce({
-      data: [INACTIVE_CUSTOMER],
+      data: [DELETED_CUSTOMER],
       count: 1,
       error: null,
     });
@@ -371,7 +373,6 @@ describe('PR #20 CustomerListPage', () => {
   it('gates Add, Edit, Delete, and Restore actions by RBAC rights without flashing 403 alerts', async () => {
     const user = userEvent.setup();
 
-    // 1. View-only USER
     setAuthState({
       userType: USER_TYPES.USER,
       allowedRights: [RIGHTS.CUST_VIEW],
@@ -394,7 +395,6 @@ describe('PR #20 CustomerListPage', () => {
     expect(viewOnly.queryByRole('alert')).not.toBeInTheDocument();
     viewOnly.unmount();
 
-    // 2. CUST_ADD only
     const onAddCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.USER,
@@ -413,7 +413,6 @@ describe('PR #20 CustomerListPage', () => {
     ).not.toBeInTheDocument();
     addOnly.unmount();
 
-    // 3. CUST_EDIT only
     const onEditCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.USER,
@@ -432,7 +431,6 @@ describe('PR #20 CustomerListPage', () => {
     ).not.toBeInTheDocument();
     editOnly.unmount();
 
-    // 4. CUST_DEL only
     const onDeleteCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.USER,
@@ -453,7 +451,6 @@ describe('PR #20 CustomerListPage', () => {
     ).not.toBeInTheDocument();
     delOnly.unmount();
 
-    // 5. SUPERADMIN sees Add, Edit, Delete (active) and Restore (inactive) even if hasRight returns false
     const onRestoreCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.SUPERADMIN,
@@ -461,7 +458,7 @@ describe('PR #20 CustomerListPage', () => {
       allowedRights: [],
     });
     listCustomersMock.mockResolvedValue({
-      data: [SAMPLE_CUSTOMERS[0], INACTIVE_CUSTOMER],
+      data: [SAMPLE_CUSTOMERS[0], DELETED_CUSTOMER],
       count: 2,
       error: null,
     });
@@ -484,6 +481,6 @@ describe('PR #20 CustomerListPage', () => {
     await user.click(
       superView.getByRole('button', { name: 'Restore Closed Corp' })
     );
-    expect(onRestoreCustomer).toHaveBeenCalledWith(INACTIVE_CUSTOMER);
+    expect(onRestoreCustomer).toHaveBeenCalledWith(DELETED_CUSTOMER);
   });
 });

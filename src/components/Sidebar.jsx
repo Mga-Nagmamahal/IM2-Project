@@ -1,10 +1,34 @@
 import { useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ROUTES, USER_TYPES } from '../constants/cmsContract';
+import {
+  RECORD_STATUS,
+  RIGHTS,
+  ROUTES,
+  USER_TYPES,
+} from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
+import { useRights } from '../context/UserRightsContext';
 
-const ALL_ROLES = [USER_TYPES.USER, USER_TYPES.ADMIN, USER_TYPES.SUPERADMIN];
 const ADMIN_ROLES = [USER_TYPES.ADMIN, USER_TYPES.SUPERADMIN];
+const REPORT_VIEW_RIGHTS = [
+  RIGHTS.CUST_VIEW,
+  RIGHTS.SALES_VIEW,
+  RIGHTS.PROD_VIEW,
+];
+const DEFAULT_USER_RIGHTS = new Set([
+  RIGHTS.CUST_VIEW,
+  RIGHTS.SALES_VIEW,
+  RIGHTS.SD_VIEW,
+  RIGHTS.PROD_VIEW,
+  RIGHTS.PRICE_VIEW,
+]);
+const DEFAULT_ADMIN_RIGHTS = new Set([
+  ...DEFAULT_USER_RIGHTS,
+  RIGHTS.CUST_ADD,
+  RIGHTS.CUST_EDIT,
+  RIGHTS.CUST_DEL,
+  RIGHTS.ADM_USER,
+]);
 const SECTION_ORDER = ['Core', 'Reports', 'Administration'];
 
 export const NAV_ITEMS = [
@@ -13,37 +37,37 @@ export const NAV_ITEMS = [
     label: 'Customers',
     section: 'Core',
     end: true,
-    allowedRoles: ALL_ROLES,
+    requiredRight: RIGHTS.CUST_VIEW,
   },
   {
     to: ROUTES.SALES,
     label: 'Sales',
     section: 'Core',
-    allowedRoles: ALL_ROLES,
+    requiredRight: RIGHTS.SALES_VIEW,
   },
   {
     to: ROUTES.PRODUCTS,
     label: 'Products',
     section: 'Core',
-    allowedRoles: ALL_ROLES,
+    requiredRight: RIGHTS.PROD_VIEW,
   },
   {
     to: ROUTES.REPORTS_CUSTOMER_SALES,
     label: 'Customer Sales Report',
     section: 'Reports',
-    allowedRoles: ALL_ROLES,
+    requiredAnyRights: REPORT_VIEW_RIGHTS,
   },
   {
     to: ROUTES.REPORTS_TOP_CUSTOMERS,
     label: 'Top Customers Report',
     section: 'Reports',
-    allowedRoles: ALL_ROLES,
+    requiredAnyRights: REPORT_VIEW_RIGHTS,
   },
   {
     to: ROUTES.REPORTS_PRODUCT_REVENUE,
     label: 'Product Revenue',
     section: 'Reports',
-    allowedRoles: ALL_ROLES,
+    requiredAnyRights: REPORT_VIEW_RIGHTS,
   },
   {
     to: ROUTES.DELETED_CUSTOMERS,
@@ -55,33 +79,90 @@ export const NAV_ITEMS = [
     to: ROUTES.ADMIN,
     label: 'Admin',
     section: 'Administration',
-    allowedRoles: ADMIN_ROLES,
+    requiredRight: RIGHTS.ADM_USER,
   },
 ];
 
 function useSafeAuth() {
   try {
-    return useAuth();
+    const auth = useAuth();
+    return { ...auth, hasAuthContext: true };
   } catch (err) {
     if (err instanceof Error && /AuthProvider/i.test(err.message)) {
-      return { profile: null };
+      return {
+        profile: null,
+        isAuthenticated: undefined,
+        hasAuthContext: false,
+      };
+    }
+    throw err;
+  }
+}
+
+function useSafeRights() {
+  try {
+    return useRights();
+  } catch (err) {
+    if (err instanceof Error && /UserRightsProvider/i.test(err.message)) {
+      return null;
     }
     throw err;
   }
 }
 
 /**
- * Returns navigation items visible for the given user role (fail-closed to USER).
+ * Returns navigation items visible for the given user role and RBAC rights (fail-closed to USER).
  */
-export function getVisibleNavItems(userType, items = NAV_ITEMS) {
+export function getVisibleNavItems(userType, optionsOrItems = NAV_ITEMS) {
+  const isArrayArg = Array.isArray(optionsOrItems);
+  const items = isArrayArg
+    ? optionsOrItems
+    : optionsOrItems?.items ?? NAV_ITEMS;
+  const options = isArrayArg ? {} : optionsOrItems ?? {};
+
+  if (options.isActiveUser === false) {
+    return [];
+  }
+
   const validRoles = Object.values(USER_TYPES);
   const effectiveRole = validRoles.includes(userType)
     ? userType
     : USER_TYPES.USER;
-
-  return items.filter(
-    (item) => !item.allowedRoles || item.allowedRoles.includes(effectiveRole)
+  const isSuperAdminFlag = Boolean(
+    options.isSuperAdmin ?? userType === USER_TYPES.SUPERADMIN
   );
+  const hasRightFn =
+    typeof options.hasRight === 'function' ? options.hasRight : null;
+
+  const checkRight = (rightCode) => {
+    if (isSuperAdminFlag) {
+      return true;
+    }
+    if (hasRightFn) {
+      return Boolean(hasRightFn(rightCode));
+    }
+    if (effectiveRole === USER_TYPES.ADMIN) {
+      return DEFAULT_ADMIN_RIGHTS.has(rightCode);
+    }
+    return DEFAULT_USER_RIGHTS.has(rightCode);
+  };
+
+  return items.filter((item) => {
+    if (item.allowedRoles && !item.allowedRoles.includes(effectiveRole)) {
+      return false;
+    }
+    if (item.requiredRight && !checkRight(item.requiredRight)) {
+      return false;
+    }
+    if (
+      Array.isArray(item.requiredAnyRights) &&
+      item.requiredAnyRights.length > 0 &&
+      !item.requiredAnyRights.some((code) => checkRight(code))
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function NavItemIcon({ route }) {
@@ -252,8 +333,33 @@ function NavList({ items, onItemClick, ariaLabel }) {
  * Responsive sidebar rendering desktop rail navigation and mobile slide-over drawer.
  */
 export function Sidebar({ isOpen = false, onClose }) {
-  const { profile } = useSafeAuth();
-  const visibleItems = getVisibleNavItems(profile?.user_type);
+  const auth = useSafeAuth();
+  const rightsContext = useSafeRights();
+  const profile = auth?.profile ?? null;
+  const isProfileInactive =
+    Boolean(profile?.record_status) &&
+    profile.record_status !== RECORD_STATUS.ACTIVE;
+  const isActiveUser = auth?.hasAuthContext
+    ? auth.isAuthenticated !== false && !isProfileInactive
+    : true;
+  const isSuperAdmin = rightsContext
+    ? typeof rightsContext.isSuperAdmin === 'boolean'
+      ? rightsContext.isSuperAdmin
+      : profile?.user_type === USER_TYPES.SUPERADMIN
+    : profile?.user_type === USER_TYPES.SUPERADMIN;
+  const hasRight = rightsContext
+    ? typeof rightsContext.hasRight === 'function'
+      ? rightsContext.hasRight
+      : (code) => Number(rightsContext.rights?.[code]) === 1
+    : typeof auth?.hasRight === 'function'
+      ? auth.hasRight
+      : undefined;
+
+  const visibleItems = getVisibleNavItems(profile?.user_type, {
+    hasRight,
+    isSuperAdmin,
+    isActiveUser,
+  });
 
   useEffect(() => {
     if (!isOpen) {

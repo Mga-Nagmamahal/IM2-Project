@@ -16,6 +16,9 @@ const {
   updateCustomerMock,
   softDeleteCustomerMock,
   restoreCustomerMock,
+  getRecordAuditHistoryMock,
+  getSalesByCustomerMock,
+  getSalesDetailMock,
 } = vi.hoisted(() => ({
   useAuthMock: vi.fn(),
   getCustomerByIdMock: vi.fn(),
@@ -23,6 +26,9 @@ const {
   updateCustomerMock: vi.fn(),
   softDeleteCustomerMock: vi.fn(),
   restoreCustomerMock: vi.fn(),
+  getRecordAuditHistoryMock: vi.fn(),
+  getSalesByCustomerMock: vi.fn(),
+  getSalesDetailMock: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -37,6 +43,15 @@ vi.mock('../services/customerService', () => ({
   restoreCustomer: restoreCustomerMock,
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  getRecordAuditHistory: getRecordAuditHistoryMock,
+}));
+
+vi.mock('../services/salesService', () => ({
+  getSalesByCustomer: getSalesByCustomerMock,
+  getSalesDetail: getSalesDetailMock,
+}));
+
 import CustomerDetailPage from '../pages/CustomerDetailPage.jsx';
 
 const ACTIVE_CUSTOMER = {
@@ -44,27 +59,40 @@ const ACTIVE_CUSTOMER = {
   custname: 'Acme Trading',
   address: '123 Rizal Ave, Manila',
   payterm: '30D',
-  record_status: RECORD_STATUS.ACTIVE,
+  is_deleted: false,
   stamp: 'ADD admin 2026-12-01 09:00 AM',
 };
 
-const PAYTERMS_ALIAS_CUSTOMER = {
+const SECOND_CUSTOMER = {
   custno: 'C0002',
   custname: 'Beacon Supply',
   address: '456 Ayala Blvd, Makati',
-  payterms: 'COD',
-  record_status: RECORD_STATUS.ACTIVE,
+  payterm: 'COD',
+  is_deleted: false,
   stamp: 'EDIT admin 2026-12-02 02:15 PM',
 };
 
-const INACTIVE_CUSTOMER = {
+const DELETED_CUSTOMER = {
   custno: 'C0099',
   custname: 'Closed Corp',
   address: '789 Taft Ave, Pasay',
   payterm: '45D',
-  record_status: RECORD_STATUS.INACTIVE,
+  is_deleted: true,
   stamp: 'DELETE admin 2026-12-03 04:30 PM',
 };
+
+const SAMPLE_AUDIT_HISTORY = [
+  {
+    audit_id: 12,
+    table_name: 'customer',
+    action: 'EDIT',
+    record_key: 'C0001',
+    old_values: { custname: 'Acme Old', payterm: 'COD' },
+    new_values: { custname: 'Acme Trading', payterm: '30D' },
+    action_by: 'admin',
+    action_at: '2026-12-01T01:00:00.000Z',
+  },
+];
 
 function setAuthState({
   userType = USER_TYPES.ADMIN,
@@ -119,9 +147,40 @@ describe('PR #21 CustomerDetailPage', () => {
       count: 1,
       error: null,
     });
+    getRecordAuditHistoryMock.mockResolvedValue({
+      data: SAMPLE_AUDIT_HISTORY,
+      count: SAMPLE_AUDIT_HISTORY.length,
+      error: null,
+    });
+    getSalesByCustomerMock.mockResolvedValue({
+      data: [
+        {
+          transno: 'TR000001',
+          salesdate: '2010-06-27',
+          custno: 'C0001',
+          empno: '00005',
+          stamp: 'ADD system 2026-12-01 09:00 AM',
+        },
+      ],
+      count: 1,
+      error: null,
+    });
+    getSalesDetailMock.mockResolvedValue({
+      data: {
+        transno: 'TR000001',
+        salesdate: '2010-06-27',
+        custno: 'C0001',
+        empno: '00005',
+        stamp: 'ADD system 2026-12-01 09:00 AM',
+        items: [],
+        invoiceTotal: 0,
+      },
+      count: 0,
+      error: null,
+    });
   });
 
-  it('shows loading state then renders valid customer details and Back to Customers link', async () => {
+  it('shows loading state then renders valid customer details, stamp, audit history, and Back to Customers link', async () => {
     let resolveFetch;
     getCustomerByIdMock.mockImplementationOnce(
       () =>
@@ -160,16 +219,20 @@ describe('PR #21 CustomerDetailPage', () => {
     expect(screen.getAllByText('Acme Trading').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('123 Rizal Ave, Manila')).toBeInTheDocument();
     expect(screen.getByText('30D')).toBeInTheDocument();
-    expect(screen.getAllByText(RECORD_STATUS.ACTIVE).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Active').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('ADD admin 2026-12-01 09:00 AM')).toBeInTheDocument();
+
+    expect(await screen.findByText('Audit Log History')).toBeInTheDocument();
+    expect(getRecordAuditHistoryMock).toHaveBeenCalledWith('customer', 'C0001');
+    expect(screen.getByText(/custname: Acme Old/i)).toBeInTheDocument();
 
     const backLink = screen.getByRole('link', { name: /Back to Customers/i });
     expect(backLink).toHaveAttribute('href', ROUTES.CUSTOMERS);
   });
 
-  it('supports :id route parameter and payterms alias', async () => {
+  it('supports :id route parameter and lowercase payterm', async () => {
     getCustomerByIdMock.mockResolvedValueOnce({
-      data: PAYTERMS_ALIAS_CUSTOMER,
+      data: SECOND_CUSTOMER,
       count: 1,
       error: null,
     });
@@ -259,7 +322,6 @@ describe('PR #21 CustomerDetailPage', () => {
   it('gates Edit, Delete, and Restore buttons by RBAC rights without flashing 403 alerts', async () => {
     const user = userEvent.setup();
 
-    // 1. View-only USER: no action buttons and no 403 alert
     setAuthState({
       userType: USER_TYPES.USER,
       allowedRights: [RIGHTS.CUST_VIEW],
@@ -277,9 +339,9 @@ describe('PR #21 CustomerDetailPage', () => {
       viewOnly.queryByRole('button', { name: /Restore/i })
     ).not.toBeInTheDocument();
     expect(viewOnly.queryByRole('alert')).not.toBeInTheDocument();
+    expect(viewOnly.queryByText('Audit Log History')).not.toBeInTheDocument();
     viewOnly.unmount();
 
-    // 2. CUST_EDIT only
     const onEditCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.USER,
@@ -298,7 +360,6 @@ describe('PR #21 CustomerDetailPage', () => {
     ).not.toBeInTheDocument();
     editOnly.unmount();
 
-    // 3. CUST_DEL only on ACTIVE customer
     const onDeleteCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.USER,
@@ -319,14 +380,13 @@ describe('PR #21 CustomerDetailPage', () => {
     ).not.toBeInTheDocument();
     delOnly.unmount();
 
-    // 4. ADMIN with ADM_USER on INACTIVE customer sees INACTIVE badge + Restore (no Delete)
     const onRestoreCustomer = vi.fn();
     setAuthState({
       userType: USER_TYPES.ADMIN,
       allowedRights: [RIGHTS.CUST_VIEW, RIGHTS.ADM_USER],
     });
     getCustomerByIdMock.mockResolvedValueOnce({
-      data: INACTIVE_CUSTOMER,
+      data: DELETED_CUSTOMER,
       count: 1,
       error: null,
     });
@@ -336,13 +396,13 @@ describe('PR #21 CustomerDetailPage', () => {
     });
     await adminRestore.findByRole('heading', { name: 'Closed Corp' });
 
-    expect(
-      adminRestore.getAllByText(RECORD_STATUS.INACTIVE).length
-    ).toBeGreaterThanOrEqual(1);
+    expect(adminRestore.getAllByText('Deleted').length).toBeGreaterThanOrEqual(
+      1
+    );
     await user.click(
       adminRestore.getByRole('button', { name: 'Restore Closed Corp' })
     );
-    expect(onRestoreCustomer).toHaveBeenCalledWith(INACTIVE_CUSTOMER);
+    expect(onRestoreCustomer).toHaveBeenCalledWith(DELETED_CUSTOMER);
     expect(
       adminRestore.queryByRole('button', { name: /Delete/i })
     ).not.toBeInTheDocument();
@@ -351,7 +411,6 @@ describe('PR #21 CustomerDetailPage', () => {
     ).not.toBeInTheDocument();
     adminRestore.unmount();
 
-    // 5. SUPERADMIN bypasses right checks on ACTIVE and INACTIVE customers
     setAuthState({
       userType: USER_TYPES.SUPERADMIN,
       isSuperAdmin: true,
@@ -377,7 +436,7 @@ describe('PR #21 CustomerDetailPage', () => {
     superActive.unmount();
 
     getCustomerByIdMock.mockResolvedValueOnce({
-      data: INACTIVE_CUSTOMER,
+      data: DELETED_CUSTOMER,
       count: 1,
       error: null,
     });
@@ -395,5 +454,20 @@ describe('PR #21 CustomerDetailPage', () => {
     expect(
       superInactive.queryByRole('button', { name: /Delete/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('embeds SalesHistoryPanel when user has SALES_VIEW right', async () => {
+    setAuthState({
+      userType: USER_TYPES.USER,
+      allowedRights: [RIGHTS.CUST_VIEW, RIGHTS.SALES_VIEW],
+    });
+
+    renderCustomerDetail();
+
+    expect(
+      await screen.findByRole('heading', { name: /Sales History/i })
+    ).toBeInTheDocument();
+    expect(getSalesByCustomerMock).toHaveBeenCalledWith('C0001');
+    expect(await screen.findByText('TR000001')).toBeInTheDocument();
   });
 });

@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TABLES, RECORD_STATUS, USER_TYPES } from '../constants/cmsContract';
+import { RPCS, TABLES, USER_TYPES, VIEWS } from '../constants/cmsContract';
 import { formatStamp, STAMP_ACTIONS } from '../utils/stamp';
 
-const { fromMock, createBuilder } = vi.hoisted(() => {
+const { fromMock, rpcMock, createBuilder } = vi.hoisted(() => {
   const state = {
     builder: null,
+    rpcBuilder: null,
   };
 
   const makeBuilder = () => {
@@ -26,14 +27,15 @@ const { fromMock, createBuilder } = vi.hoisted(() => {
 
   return {
     fromMock: vi.fn(() => state.builder || makeBuilder()),
+    rpcMock: vi.fn(() => state.builder || makeBuilder()),
     createBuilder: makeBuilder,
-    getBuilder: () => state.builder,
   };
 });
 
 vi.mock('../lib/supabaseClient', () => ({
   supabase: {
     from: fromMock,
+    rpc: rpcMock,
   },
 }));
 
@@ -50,22 +52,20 @@ import {
 } from '../services/customerService';
 
 const EXPECTED_COLUMNS =
-  'custno, custname, address, payterm, record_status, stamp';
+  'custno, custname, address, payterm, is_deleted, stamp';
 
 const SAMPLE_CUSTOMER = {
   custno: 'C0001',
   custname: 'Globus Medical, Inc',
   address: '2560 Gen Armistead Ave Audubon CA 94031',
   payterm: '30D',
-  record_status: 'ACTIVE',
+  is_deleted: false,
   stamp: 'ADD jdoe 2026-12-05 09:30 AM',
 };
 
 describe('formatStamp utility', () => {
   it('formats deterministic AM and PM UTC timestamps in Asia/Manila time', () => {
-    // 2026-12-05T01:05:00Z -> 2026-12-05 09:05 AM (UTC+8)
     const amDate = new Date('2026-12-05T01:05:00.000Z');
-    // 2026-12-05T14:45:00Z -> 2026-12-05 10:45 PM (UTC+8)
     const pmDate = new Date('2026-12-05T14:45:00.000Z');
 
     expect(formatStamp(STAMP_ACTIONS.ADD, 'jdoe', amDate)).toBe(
@@ -77,7 +77,7 @@ describe('formatStamp utility', () => {
   });
 
   it('normalizes action casing, collapses whitespace in username, and defaults blank inputs', () => {
-    const fixedDate = new Date('2026-12-05T04:00:00.000Z'); // 12:00 PM Manila
+    const fixedDate = new Date('2026-12-05T04:00:00.000Z');
 
     expect(formatStamp('  delete ', '  jane   doe  ', fixedDate)).toBe(
       'DELETE jane_doe 2026-12-05 12:00 PM'
@@ -91,10 +91,10 @@ describe('formatStamp utility', () => {
     const fixedDate = new Date('2026-12-05T01:05:00.000Z');
     const longUsername = 'u'.repeat(50);
 
-    const stamp = formatStamp(STAMP_ACTIONS.RECOVER, longUsername, fixedDate);
+    const stamp = formatStamp(STAMP_ACTIONS.RESTORE, longUsername, fixedDate);
 
     expect(stamp.length).toBeLessThanOrEqual(60);
-    expect(stamp.startsWith('RECOVER ')).toBe(true);
+    expect(stamp.startsWith('RESTORE ')).toBe(true);
     expect(stamp.endsWith(' 2026-12-05 09:05 AM')).toBe(true);
   });
 });
@@ -108,7 +108,7 @@ describe('customerService', () => {
   });
 
   describe('listCustomers & getCustomers', () => {
-    it('queries active customers with default sorting and pagination', async () => {
+    it('queries customer_active view for active customers with default sorting and pagination', async () => {
       builder.range.mockResolvedValue({
         data: [SAMPLE_CUSTOMER],
         count: 82,
@@ -117,14 +117,11 @@ describe('customerService', () => {
 
       const result = await listCustomers();
 
-      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
+      expect(fromMock).toHaveBeenCalledWith(VIEWS.CUSTOMER_ACTIVE);
       expect(builder.select).toHaveBeenCalledWith(EXPECTED_COLUMNS, {
         count: 'exact',
       });
-      expect(builder.eq).toHaveBeenCalledWith(
-        'record_status',
-        RECORD_STATUS.ACTIVE
-      );
+      expect(builder.eq).not.toHaveBeenCalled();
       expect(builder.order).toHaveBeenCalledWith('custno', { ascending: true });
       expect(builder.range).toHaveBeenCalledWith(0, 19);
       expect(result).toEqual({
@@ -134,18 +131,28 @@ describe('customerService', () => {
       });
     });
 
-    it('supports INACTIVE and ALL status filters and rejects invalid statuses', async () => {
+    it('supports DELETED (is_deleted=true), isDeleted boolean, and ALL status filters and rejects invalid statuses', async () => {
       builder.range.mockResolvedValue({
         data: [],
         count: 0,
         error: null,
       });
 
-      await listCustomers({ status: RECORD_STATUS.INACTIVE });
-      expect(builder.eq).toHaveBeenCalledWith(
-        'record_status',
-        RECORD_STATUS.INACTIVE
-      );
+      await listCustomers({ status: 'DELETED' });
+      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
+      expect(builder.eq).toHaveBeenCalledWith('is_deleted', true);
+
+      vi.clearAllMocks();
+      builder = createBuilder();
+      builder.range.mockResolvedValue({
+        data: [],
+        count: 0,
+        error: null,
+      });
+
+      await listCustomers({ isDeleted: true });
+      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
+      expect(builder.eq).toHaveBeenCalledWith('is_deleted', true);
 
       vi.clearAllMocks();
       builder = createBuilder();
@@ -156,9 +163,10 @@ describe('customerService', () => {
       });
 
       await listCustomers({ status: 'ALL' });
+      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
       expect(builder.eq).not.toHaveBeenCalled();
 
-      for (const badStatus of ['DELETED', 'UNKNOWN']) {
+      for (const badStatus of ['INACTIVE', 'UNKNOWN']) {
         const invalidResult = await listCustomers({ status: badStatus });
         expect(invalidResult.data).toBeNull();
         expect(invalidResult.count).toBe(0);
@@ -221,10 +229,7 @@ describe('customerService', () => {
       });
 
       await getCustomers(USER_TYPES.USER);
-      expect(builder.eq).toHaveBeenCalledWith(
-        'record_status',
-        RECORD_STATUS.ACTIVE
-      );
+      expect(fromMock).toHaveBeenCalledWith(VIEWS.CUSTOMER_ACTIVE);
 
       vi.clearAllMocks();
       builder = createBuilder();
@@ -235,6 +240,7 @@ describe('customerService', () => {
       });
 
       await getCustomers(USER_TYPES.ADMIN);
+      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
       expect(builder.eq).not.toHaveBeenCalled();
 
       vi.clearAllMocks();
@@ -246,6 +252,7 @@ describe('customerService', () => {
       });
 
       await getCustomers(USER_TYPES.SUPERADMIN);
+      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
       expect(builder.eq).not.toHaveBeenCalled();
 
       vi.clearAllMocks();
@@ -333,7 +340,7 @@ describe('customerService', () => {
   });
 
   describe('createCustomer & addCustomer', () => {
-    it('inserts exact schema columns with ACTIVE status and ADD stamp', async () => {
+    it('invokes rpc_create_customer with validated payload and actor identity', async () => {
       builder.single.mockResolvedValue({
         data: SAMPLE_CUSTOMER,
         error: null,
@@ -349,19 +356,13 @@ describe('customerService', () => {
         'jdoe'
       );
 
-      expect(fromMock).toHaveBeenCalledWith(TABLES.CUSTOMER);
-      expect(builder.insert).toHaveBeenCalledTimes(1);
-      const insertedPayload = builder.insert.mock.calls[0][0];
-      expect(insertedPayload.custno).toBe('C0083');
-      expect(insertedPayload.custname).toBe('Acme Corp');
-      expect(insertedPayload.address).toBe('123 Main St');
-      expect(insertedPayload.payterm).toBe('COD');
-      expect(insertedPayload.record_status).toBe(RECORD_STATUS.ACTIVE);
-      expect(insertedPayload.stamp).toMatch(
-        /^ADD jdoe \d{4}-\d{2}-\d{2} \d{2}:\d{2} (AM|PM)$/
-      );
-      expect(insertedPayload.stamp.length).toBeLessThanOrEqual(60);
-      expect(builder.select).toHaveBeenCalledWith(EXPECTED_COLUMNS);
+      expect(rpcMock).toHaveBeenCalledWith(RPCS.CREATE_CUSTOMER, {
+        p_custno: 'C0083',
+        p_custname: 'Acme Corp',
+        p_address: '123 Main St',
+        p_payterm: 'COD',
+        p_actor: 'jdoe',
+      });
       expect(res).toEqual({ data: SAMPLE_CUSTOMER, count: 1, error: null });
     });
 
@@ -391,7 +392,7 @@ describe('customerService', () => {
         expect(res.error).toBeInstanceOf(Error);
       }
 
-      expect(fromMock).not.toHaveBeenCalled();
+      expect(rpcMock).not.toHaveBeenCalled();
     });
 
     it('normalizes duplicate primary key errors and thrown exceptions', async () => {
@@ -434,7 +435,7 @@ describe('customerService', () => {
   });
 
   describe('updateCustomer', () => {
-    it('updates editable fields and EDIT stamp while ignoring custno and record_status', async () => {
+    it('invokes rpc_update_customer with editable fields only while ignoring custno and is_deleted', async () => {
       const updatedRow = {
         ...SAMPLE_CUSTOMER,
         custname: 'Updated Name',
@@ -446,7 +447,7 @@ describe('customerService', () => {
         ' C0001 ',
         {
           custno: 'HACK1',
-          record_status: 'INACTIVE',
+          is_deleted: true,
           custname: ' Updated Name ',
           address: '   ',
           payterm: '45d',
@@ -454,18 +455,15 @@ describe('customerService', () => {
         'admin1'
       );
 
-      expect(builder.update).toHaveBeenCalledTimes(1);
-      const patch = builder.update.mock.calls[0][0];
-      expect(patch).not.toHaveProperty('custno');
-      expect(patch).not.toHaveProperty('record_status');
-      expect(patch.custname).toBe('Updated Name');
-      expect(patch.address).toBeNull();
-      expect(patch.payterm).toBe('45D');
-      expect(patch.stamp).toMatch(
-        /^EDIT admin1 \d{4}-\d{2}-\d{2} \d{2}:\d{2} (AM|PM)$/
-      );
-      expect(builder.eq).toHaveBeenCalledWith('custno', 'C0001');
-      expect(builder.select).toHaveBeenCalledWith(EXPECTED_COLUMNS);
+      expect(rpcMock).toHaveBeenCalledWith(RPCS.UPDATE_CUSTOMER, {
+        p_custno: 'C0001',
+        p_updates: {
+          custname: 'Updated Name',
+          address: null,
+          payterm: '45D',
+        },
+        p_actor: 'admin1',
+      });
       expect(res).toEqual({ data: updatedRow, count: 1, error: null });
     });
 
@@ -473,7 +471,7 @@ describe('customerService', () => {
       const cases = [
         ['', { custname: 'Valid' }],
         ['C0001', {}],
-        ['C0001', { custno: 'C0002', record_status: 'INACTIVE' }],
+        ['C0001', { custno: 'C0002', is_deleted: true }],
         ['C0001', { custname: 'X'.repeat(21) }],
         ['C0001', { address: 'Y'.repeat(51) }],
         ['C0001', { payterm: 'BAD' }],
@@ -486,7 +484,7 @@ describe('customerService', () => {
         expect(res.error).toBeInstanceOf(Error);
       }
 
-      expect(fromMock).not.toHaveBeenCalled();
+      expect(rpcMock).not.toHaveBeenCalled();
     });
 
     it('normalizes Supabase errors and thrown exceptions', async () => {
@@ -513,25 +511,42 @@ describe('customerService', () => {
   });
 
   describe('softDeleteCustomer', () => {
-    it('sets record_status to INACTIVE with DELETE stamp and never calls delete()', async () => {
-      const inactiveRow = {
+    it('invokes rpc_soft_delete_customer and never calls delete()', async () => {
+      const deletedRow = {
         ...SAMPLE_CUSTOMER,
-        record_status: RECORD_STATUS.INACTIVE,
+        is_deleted: true,
+        stamp: 'DELETE admin1 2026-12-05 10:00 AM',
       };
-      builder.single.mockResolvedValue({ data: inactiveRow, error: null });
+      builder.single.mockResolvedValue({ data: deletedRow, error: null });
 
       const res = await softDeleteCustomer(' C0001 ', 'admin1');
 
       expect(builder.delete).not.toHaveBeenCalled();
-      expect(builder.update).toHaveBeenCalledTimes(1);
-      const patch = builder.update.mock.calls[0][0];
-      expect(patch.record_status).toBe(RECORD_STATUS.INACTIVE);
-      expect(patch.stamp).toMatch(
-        /^DELETE admin1 \d{4}-\d{2}-\d{2} \d{2}:\d{2} (AM|PM)$/
-      );
-      expect(builder.eq).toHaveBeenCalledWith('custno', 'C0001');
-      expect(builder.select).toHaveBeenCalledWith(EXPECTED_COLUMNS);
-      expect(res).toEqual({ data: inactiveRow, count: 1, error: null });
+      expect(rpcMock).toHaveBeenCalledWith(RPCS.SOFT_DELETE_CUSTOMER, {
+        p_custno: 'C0001',
+        p_actor: 'admin1',
+      });
+      expect(res).toEqual({ data: deletedRow, count: 1, error: null });
+    });
+
+    it('parses trg_check_children active-related-record trigger errors with clear metadata', async () => {
+      builder.single.mockResolvedValue({
+        data: null,
+        error: {
+          message:
+            'Cannot delete customer row: 3 active related record(s) still exist.',
+          code: 'P0001',
+        },
+      });
+
+      const res = await softDeleteCustomer('C0001', 'admin1');
+      expect(res.data).toBeNull();
+      expect(res.count).toBe(0);
+      expect(res.error).toBeInstanceOf(Error);
+      expect(res.error.isActiveChildrenError).toBe(true);
+      expect(res.error.blockedTable).toBe('customer');
+      expect(res.error.activeChildCount).toBe(3);
+      expect(res.error.message).toMatch(/3 active related record\(s\)/i);
     });
 
     it('validates custno and handles Supabase errors without throwing', async () => {
@@ -539,7 +554,7 @@ describe('customerService', () => {
       expect(invalid.data).toBeNull();
       expect(invalid.count).toBe(0);
       expect(invalid.error).toBeInstanceOf(Error);
-      expect(fromMock).not.toHaveBeenCalled();
+      expect(rpcMock).not.toHaveBeenCalled();
 
       builder.single.mockResolvedValue({
         data: null,
@@ -559,7 +574,7 @@ describe('customerService', () => {
   });
 
   describe('restoreCustomer & recoverCustomer', () => {
-    it('sets record_status to ACTIVE with RECOVER stamp', async () => {
+    it('invokes rpc_restore_customer with actor username', async () => {
       builder.single.mockResolvedValue({
         data: SAMPLE_CUSTOMER,
         error: null,
@@ -567,14 +582,10 @@ describe('customerService', () => {
 
       const res = await restoreCustomer(' C0001 ', 'superadmin');
 
-      expect(builder.update).toHaveBeenCalledTimes(1);
-      const patch = builder.update.mock.calls[0][0];
-      expect(patch.record_status).toBe(RECORD_STATUS.ACTIVE);
-      expect(patch.stamp).toMatch(
-        /^RECOVER superadmin \d{4}-\d{2}-\d{2} \d{2}:\d{2} (AM|PM)$/
-      );
-      expect(builder.eq).toHaveBeenCalledWith('custno', 'C0001');
-      expect(builder.select).toHaveBeenCalledWith(EXPECTED_COLUMNS);
+      expect(rpcMock).toHaveBeenCalledWith(RPCS.RESTORE_CUSTOMER, {
+        p_custno: 'C0001',
+        p_actor: 'superadmin',
+      });
       expect(res).toEqual({ data: SAMPLE_CUSTOMER, count: 1, error: null });
     });
 
@@ -587,7 +598,7 @@ describe('customerService', () => {
       expect(invalid.data).toBeNull();
       expect(invalid.count).toBe(0);
       expect(invalid.error).toBeInstanceOf(Error);
-      expect(fromMock).not.toHaveBeenCalled();
+      expect(rpcMock).not.toHaveBeenCalled();
 
       builder.single.mockResolvedValue({
         data: null,

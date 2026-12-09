@@ -121,6 +121,7 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     [ROUTES.PRODUCTS, /^Product Catalogue$/i],
     [ROUTES.DELETED_CUSTOMERS, /^Deleted Customers$/i],
     [ROUTES.ADMIN, /^Admin$/i],
+    [ROUTES.AUDIT_LOG, /^Audit Log$/i],
     [ROUTES.REPORTS_CUSTOMER_SALES, /^Customer Sales Report$/i],
     [ROUTES.REPORTS_TOP_CUSTOMERS, /^Top Customers Report$/i],
     [ROUTES.REPORTS_PRODUCT_REVENUE, /^Product Revenue Report$/i],
@@ -327,7 +328,7 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     expect(screen.getByText('Login Target')).toBeInTheDocument();
   });
 
-  it('enforces RightGate on ADMIN and redirects USER from DELETED_CUSTOMERS to CUSTOMERS', () => {
+  it('redirects USER without ADM_USER from ADMIN and DELETED_CUSTOMERS to CUSTOMERS', () => {
     const userRights = new Set([
       RIGHTS.CUST_VIEW,
       RIGHTS.SALES_VIEW,
@@ -341,7 +342,9 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     });
 
     const { unmount } = renderAt(ROUTES.ADMIN);
-    expect(screen.getByRole('alert')).toHaveTextContent(/Access Denied/i);
+    expect(
+      screen.getByRole('heading', { name: /^Customers$/i })
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: /^Admin$/i })
     ).not.toBeInTheDocument();
