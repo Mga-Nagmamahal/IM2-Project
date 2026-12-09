@@ -163,8 +163,9 @@ export default function ProductCataloguePage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? (
+      {(loading || !error || filteredProducts.length > 0) && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
           <div className="flex min-h-[14rem] items-center justify-center p-8">
             <LoadingSpinner label="Loading products..." />
           </div>
@@ -283,7 +284,8 @@ export default function ProductCataloguePage() {
             </div>
           </>
         ) : null}
-      </div>
+        </div>
+      )}
 
       <PriceHistoryModal
         isOpen={Boolean(selectedProduct)}

@@ -93,7 +93,7 @@ export function Navbar({ onMenuToggle, isMobileMenuOpen = false }) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
       <div className="flex h-16 items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onMenuToggle}
@@ -111,23 +111,23 @@ export function Navbar({ onMenuToggle, isMobileMenuOpen = false }) {
 
           <Link
             to={ROUTES.CUSTOMERS}
-            className="flex items-center gap-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+            className="flex min-w-0 items-center gap-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15"
           >
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold tracking-wider text-white">
               H
             </span>
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
+            <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">
               HOPE, Inc. CMS
             </h1>
           </Link>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {(activeEmail || activeRole) && (
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
               {activeEmail && (
                 <span
-                  className="max-w-[160px] truncate text-sm font-medium text-slate-700 sm:max-w-[240px]"
+                  className="max-w-[110px] truncate text-sm font-medium text-slate-700 sm:max-w-[220px]"
                   title={activeEmail}
                 >
                   {activeEmail}
@@ -149,7 +149,7 @@ export function Navbar({ onMenuToggle, isMobileMenuOpen = false }) {
             type="button"
             onClick={handleSignOut}
             disabled={isSigningOut}
-            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSigningOut ? 'Signing out...' : 'Sign Out'}
           </button>

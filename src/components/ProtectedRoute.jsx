@@ -7,6 +7,7 @@ import {
 } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
 import { useRights } from '../context/UserRightsContext';
+import LoadingSpinner from './LoadingSpinner';
 
 const VALID_USER_TYPES = new Set(Object.values(USER_TYPES));
 
@@ -110,31 +111,6 @@ function resolveHasRight(auth, rightsContext, rightCode) {
   return false;
 }
 
-function LoadingSpinner() {
-  return (
-    <svg
-      className="h-8 w-8 animate-spin text-slate-900"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"
-      />
-    </svg>
-  );
-}
-
 /**
  * Route guard enforcing authentication, active account status, optional
  * allowedRoles restriction, and optional requiredRight enforcement via
@@ -161,13 +137,8 @@ export function ProtectedRoute({
 
   const renderLoadingCard = (message) => (
     <main className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8 text-slate-900">
-      <div
-        role="status"
-        aria-live="polite"
-        className="flex w-full max-w-sm flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm"
-      >
-        <LoadingSpinner />
-        <p className="text-sm font-medium text-slate-700">{message}</p>
+      <div className="flex w-full max-w-sm flex-col items-center rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+        <LoadingSpinner size="lg" label={message} />
       </div>
     </main>
   );
