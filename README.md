@@ -1,6 +1,9 @@
 # HOPE, Inc. CMS
 
-Customer Management System built with Vite 6, React 18, React Router v6, Tailwind CSS v4 (`@tailwindcss/vite`), and Supabase (Auth + PostgreSQL with Row Level Security).
+Customer Management System built with Vite 6, React 18, React Router v6, Tailwind CSS v4 (`@tailwindcss/vite`), and Supabase (Auth + Supabase with Row Level Security).
+
+## Click the link to access the website
+https://mga-nagmamahal.github.io/IM2-Project/
 
 ## Key Features & Engineering Guarantees
 
