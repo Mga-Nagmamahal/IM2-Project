@@ -8,5 +8,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.js',
+      base: '/your-repo-name/', // Replace with your actual repository name
+
   },
 });
+
