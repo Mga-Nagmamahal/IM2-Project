@@ -1,51 +1,23 @@
 import { supabase } from '../lib/supabaseClient';
 import { TABLES, VIEWS } from '../constants/cmsContract';
+import { normalizeDatabaseError } from '../utils/dbError';
 
 const PRODUCT_CURRENT_PRICE_COLUMNS =
-  'prodCode, description, unit, unitPrice, current_unit_price, effDate, current_eff_date';
-const PRODUCT_COLUMNS = 'prodCode, description, unit';
-const PRICE_HIST_COLUMNS = 'effDate, prodCode, unitPrice';
+  'prodcode, description, unit, stamp, unitprice, current_unit_price, effdate, current_eff_date';
+const PRODUCT_COLUMNS = 'prodcode, description, unit, stamp';
+const PRICE_HIST_COLUMNS = 'effdate, prodcode, unitprice, stamp';
 const MAX_PRODCODE_LENGTH = 6;
+const ISO_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function normalizeTrimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-function normalizeServiceError(error, fallbackMessage) {
-  if (error instanceof Error && error.message?.trim()) {
-    return error;
-  }
-
-  if (
-    error &&
-    typeof error === 'object' &&
-    typeof error.message === 'string' &&
-    error.message.trim()
-  ) {
-    const normalized = new Error(error.message.trim());
-    if (error.status !== undefined) {
-      normalized.status = error.status;
-    }
-    if (error.code !== undefined) {
-      normalized.code = error.code;
-    }
-    if (error.details !== undefined) {
-      normalized.details = error.details;
-    }
-    if (error.hint !== undefined) {
-      normalized.hint = error.hint;
-    }
-    return normalized;
-  }
-
-  return new Error(fallbackMessage);
 }
 
 function errorResult(error, fallbackMessage) {
   return {
     data: null,
     count: 0,
-    error: normalizeServiceError(error, fallbackMessage),
+    error: normalizeDatabaseError(error, fallbackMessage),
   };
 }
 
@@ -61,43 +33,121 @@ function toNumeric(value) {
   return Number.isFinite(num) ? num : null;
 }
 
-function validateProdCode(prodCode) {
-  const cleanCode = normalizeTrimmedString(prodCode);
+function validateProdcode(prodcode) {
+  const cleanCode = normalizeTrimmedString(prodcode);
   if (!cleanCode) {
     return {
       value: null,
-      error: new Error('Product code (prodCode) is required.'),
+      error: new Error('Product code (prodcode) is required.'),
     };
   }
   if (cleanCode.length > MAX_PRODCODE_LENGTH) {
     return {
       value: null,
       error: new Error(
-        `Product code (prodCode) must be ${MAX_PRODCODE_LENGTH} characters or fewer.`
+        `Product code (prodcode) must be ${MAX_PRODCODE_LENGTH} characters or fewer.`
       ),
     };
   }
   return { value: cleanCode, error: null };
 }
 
+function validateEffdate(effdate) {
+  const cleanDate = normalizeTrimmedString(effdate);
+  if (!cleanDate) {
+    return {
+      value: null,
+      error: new Error('Effective date (effdate) is required.'),
+    };
+  }
+
+  const match = ISO_DATE_REGEX.exec(cleanDate);
+  if (!match) {
+    return {
+      value: null,
+      error: new Error('Effective date (effdate) must use YYYY-MM-DD format.'),
+    };
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return {
+      value: null,
+      error: new Error('Effective date (effdate) is not a valid calendar date.'),
+    };
+  }
+
+  return { value: cleanDate, error: null };
+}
+
+function validateUnitprice(unitprice) {
+  if (
+    unitprice === null ||
+    unitprice === undefined ||
+    (typeof unitprice === 'string' && unitprice.trim() === '')
+  ) {
+    return {
+      value: null,
+      error: new Error('Unit price (unitprice) is required.'),
+    };
+  }
+
+  const num = Number(unitprice);
+  if (!Number.isFinite(num) || num <= 0) {
+    return {
+      value: null,
+      error: new Error('Unit price (unitprice) must be greater than 0.'),
+    };
+  }
+
+  const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
+  if (rounded <= 0) {
+    return {
+      value: null,
+      error: new Error('Unit price (unitprice) must be greater than 0.'),
+    };
+  }
+
+  return { value: rounded, error: null };
+}
+
 function normalizeProductRow(row) {
-  const resolvedPrice = toNumeric(row?.unitPrice ?? row?.current_unit_price);
-  const resolvedEffDate = row?.effDate ?? row?.current_eff_date ?? null;
+  const resolvedPrice = toNumeric(row?.unitprice ?? row?.current_unit_price);
+  const resolvedEffDate = row?.effdate ?? row?.current_eff_date ?? null;
 
   return {
-    prodCode: row.prodCode,
+    prodcode: row.prodcode,
     description: row.description ?? null,
     unit: row.unit ?? null,
-    unitPrice: resolvedPrice,
+    stamp: row.stamp ?? null,
+    unitprice: resolvedPrice,
     current_unit_price: resolvedPrice,
-    effDate: resolvedEffDate,
+    effdate: resolvedEffDate,
     current_eff_date: resolvedEffDate,
   };
 }
 
+function normalizePriceHistRow(row) {
+  return {
+    effdate: row?.effdate ?? null,
+    prodcode: row?.prodcode ?? '',
+    unitprice: toNumeric(row?.unitprice),
+    stamp: row?.stamp ?? null,
+  };
+}
+
 /**
- * Lists read-only products with their latest unit price from
- * product_current_price, safely falling back to product + priceHist.
+ * Lists active products with their latest unit price from
+ * product_current_price, safely falling back to product_active + pricehist_active.
  */
 export async function getProducts({ search = '' } = {}) {
   const safeSearch = sanitizeSearchTerm(search);
@@ -109,11 +159,11 @@ export async function getProducts({ search = '' } = {}) {
 
     if (safeSearch) {
       viewQuery = viewQuery.or(
-        `prodCode.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,unit.ilike.%${safeSearch}%`
+        `prodcode.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,unit.ilike.%${safeSearch}%`
       );
     }
 
-    const { data, count, error } = await viewQuery.order('prodCode', {
+    const { data, count, error } = await viewQuery.order('prodcode', {
       ascending: true,
     });
 
@@ -126,17 +176,17 @@ export async function getProducts({ search = '' } = {}) {
       };
     }
   } catch {
-    // Fall through to base table + priceHist fallback below.
+    // Fall through to product_active + pricehist_active fallback below.
   }
 
   try {
     let prodQuery = supabase
-      .from(TABLES.PRODUCT)
+      .from(VIEWS.PRODUCT_ACTIVE)
       .select(PRODUCT_COLUMNS, { count: 'exact' });
 
     if (safeSearch) {
       prodQuery = prodQuery.or(
-        `prodCode.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,unit.ilike.%${safeSearch}%`
+        `prodcode.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,unit.ilike.%${safeSearch}%`
       );
     }
 
@@ -144,7 +194,7 @@ export async function getProducts({ search = '' } = {}) {
       data: productData,
       count: productCount,
       error: productError,
-    } = await prodQuery.order('prodCode', { ascending: true });
+    } = await prodQuery.order('prodcode', { ascending: true });
 
     if (productError) {
       return errorResult(productError, 'Unable to load products.');
@@ -159,12 +209,12 @@ export async function getProducts({ search = '' } = {}) {
       };
     }
 
-    const prodCodes = products.map((item) => item.prodCode).filter(Boolean);
+    const prodcodes = products.map((item) => item.prodcode).filter(Boolean);
     const { data: priceHistData, error: priceHistError } = await supabase
-      .from(TABLES.PRICE_HIST)
+      .from(VIEWS.PRICE_HIST_ACTIVE)
       .select(PRICE_HIST_COLUMNS)
-      .in('prodCode', prodCodes)
-      .order('effDate', { ascending: false });
+      .in('prodcode', prodcodes)
+      .order('effdate', { ascending: false });
 
     if (priceHistError) {
       return errorResult(priceHistError, 'Unable to load product prices.');
@@ -172,18 +222,18 @@ export async function getProducts({ search = '' } = {}) {
 
     const latestPriceMap = new Map();
     for (const row of Array.isArray(priceHistData) ? priceHistData : []) {
-      const current = latestPriceMap.get(row.prodCode);
-      if (!current || String(row.effDate || '') > String(current.effDate || '')) {
-        latestPriceMap.set(row.prodCode, row);
+      const current = latestPriceMap.get(row.prodcode);
+      if (!current || String(row.effdate || '') > String(current.effdate || '')) {
+        latestPriceMap.set(row.prodcode, row);
       }
     }
 
     const merged = products.map((product) => {
-      const latest = latestPriceMap.get(product.prodCode);
+      const latest = latestPriceMap.get(product.prodcode);
       return normalizeProductRow({
         ...product,
-        unitPrice: latest?.unitPrice ?? null,
-        effDate: latest?.effDate ?? null,
+        unitprice: latest?.unitprice ?? null,
+        effdate: latest?.effdate ?? null,
       });
     });
 
@@ -198,31 +248,27 @@ export async function getProducts({ search = '' } = {}) {
 }
 
 /**
- * Lists all read-only historical price entries for a product ordered by
- * effDate descending.
+ * Lists all active historical price entries for a product ordered by
+ * effdate descending.
  */
-export async function getPriceHistory(prodCode) {
-  const codeCheck = validateProdCode(prodCode);
+export async function getPriceHistory(prodcode) {
+  const codeCheck = validateProdcode(prodcode);
   if (codeCheck.error) {
     return errorResult(codeCheck.error, 'Invalid product code.');
   }
 
   try {
     const { data, count, error } = await supabase
-      .from(TABLES.PRICE_HIST)
+      .from(VIEWS.PRICE_HIST_ACTIVE)
       .select(PRICE_HIST_COLUMNS, { count: 'exact' })
-      .eq('prodCode', codeCheck.value)
-      .order('effDate', { ascending: false });
+      .eq('prodcode', codeCheck.value)
+      .order('effdate', { ascending: false });
 
     if (error) {
       return errorResult(error, 'Unable to load price history.');
     }
 
-    const rows = (Array.isArray(data) ? data : []).map((row) => ({
-      effDate: row.effDate ?? null,
-      prodCode: row.prodCode,
-      unitPrice: toNumeric(row.unitPrice),
-    }));
+    const rows = (Array.isArray(data) ? data : []).map(normalizePriceHistRow);
 
     return {
       data: rows,
@@ -235,11 +281,11 @@ export async function getPriceHistory(prodCode) {
 }
 
 /**
- * Resolves the latest unitPrice for a single prodCode via
- * product_current_price with fallback to priceHist.
+ * Resolves the latest unitprice for a single prodcode via
+ * product_current_price with fallback to pricehist_active.
  */
-export async function getCurrentPrice(prodCode) {
-  const codeCheck = validateProdCode(prodCode);
+export async function getCurrentPrice(prodcode) {
+  const codeCheck = validateProdcode(prodcode);
   if (codeCheck.error) {
     return errorResult(codeCheck.error, 'Invalid product code.');
   }
@@ -250,7 +296,7 @@ export async function getCurrentPrice(prodCode) {
     const { data, error } = await supabase
       .from(VIEWS.PRODUCT_CURRENT_PRICE)
       .select(PRODUCT_CURRENT_PRICE_COLUMNS)
-      .eq('prodCode', cleanCode)
+      .eq('prodcode', cleanCode)
       .maybeSingle();
 
     if (!error) {
@@ -269,15 +315,15 @@ export async function getCurrentPrice(prodCode) {
       };
     }
   } catch {
-    // Fall through to priceHist fallback below.
+    // Fall through to pricehist_active fallback below.
   }
 
   try {
     const { data, error } = await supabase
-      .from(TABLES.PRICE_HIST)
+      .from(VIEWS.PRICE_HIST_ACTIVE)
       .select(PRICE_HIST_COLUMNS)
-      .eq('prodCode', cleanCode)
-      .order('effDate', { ascending: false })
+      .eq('prodcode', cleanCode)
+      .order('effdate', { ascending: false })
       .limit(1)
       .maybeSingle();
 
@@ -293,16 +339,17 @@ export async function getCurrentPrice(prodCode) {
       };
     }
 
-    const resolvedPrice = toNumeric(data.unitPrice);
-    const resolvedEffDate = data.effDate ?? null;
+    const resolvedPrice = toNumeric(data.unitprice);
+    const resolvedEffDate = data.effdate ?? null;
 
     return {
       data: {
-        prodCode: data.prodCode,
-        effDate: resolvedEffDate,
+        prodcode: data.prodcode,
+        effdate: resolvedEffDate,
         current_eff_date: resolvedEffDate,
-        unitPrice: resolvedPrice,
+        unitprice: resolvedPrice,
         current_unit_price: resolvedPrice,
+        stamp: data.stamp ?? null,
       },
       count: 1,
       error: null,
@@ -311,3 +358,104 @@ export async function getCurrentPrice(prodCode) {
     return errorResult(err, 'Unable to load current price.');
   }
 }
+
+/**
+ * Inserts a new active price entry into pricehist (effdate, prodcode, unitprice).
+ * Database triggers populate stamp and append to audit_log automatically.
+ */
+export async function addPriceHistory({ prodcode, effdate, unitprice } = {}) {
+  const codeCheck = validateProdcode(prodcode);
+  if (codeCheck.error) {
+    return errorResult(codeCheck.error, 'Invalid product code.');
+  }
+
+  const dateCheck = validateEffdate(effdate);
+  if (dateCheck.error) {
+    return errorResult(dateCheck.error, 'Invalid effective date.');
+  }
+
+  const priceCheck = validateUnitprice(unitprice);
+  if (priceCheck.error) {
+    return errorResult(priceCheck.error, 'Invalid unit price.');
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from(TABLES.PRICE_HIST)
+      .insert({
+        prodcode: codeCheck.value,
+        effdate: dateCheck.value,
+        unitprice: priceCheck.value,
+        is_deleted: false,
+      })
+      .select(PRICE_HIST_COLUMNS)
+      .single();
+
+    if (error) {
+      if (error.code === '23505') {
+        const duplicateErr = new Error(
+          `A price entry for ${codeCheck.value} on ${dateCheck.value} already exists. Edit the existing price instead.`
+        );
+        duplicateErr.code = error.code;
+        return { data: null, count: 0, error: duplicateErr };
+      }
+      return errorResult(error, 'Unable to add price history entry.');
+    }
+
+    return {
+      data: data ? normalizePriceHistRow(data) : null,
+      count: data ? 1 : 0,
+      error: null,
+    };
+  } catch (err) {
+    return errorResult(err, 'Unable to add price history entry.');
+  }
+}
+
+export const addProductPrice = addPriceHistory;
+
+/**
+ * Updates unitprice for an existing active pricehist row identified by
+ * (prodcode, effdate). Database triggers update stamp and audit_log.
+ */
+export async function updatePriceHistory({ prodcode, effdate, unitprice } = {}) {
+  const codeCheck = validateProdcode(prodcode);
+  if (codeCheck.error) {
+    return errorResult(codeCheck.error, 'Invalid product code.');
+  }
+
+  const dateCheck = validateEffdate(effdate);
+  if (dateCheck.error) {
+    return errorResult(dateCheck.error, 'Invalid effective date.');
+  }
+
+  const priceCheck = validateUnitprice(unitprice);
+  if (priceCheck.error) {
+    return errorResult(priceCheck.error, 'Invalid unit price.');
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from(TABLES.PRICE_HIST)
+      .update({ unitprice: priceCheck.value })
+      .eq('prodcode', codeCheck.value)
+      .eq('effdate', dateCheck.value)
+      .eq('is_deleted', false)
+      .select(PRICE_HIST_COLUMNS)
+      .single();
+
+    if (error) {
+      return errorResult(error, 'Unable to update price history entry.');
+    }
+
+    return {
+      data: data ? normalizePriceHistRow(data) : null,
+      count: data ? 1 : 0,
+      error: null,
+    };
+  } catch (err) {
+    return errorResult(err, 'Unable to update price history entry.');
+  }
+}
+
+export const updateProductPrice = updatePriceHistory;

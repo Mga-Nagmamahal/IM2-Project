@@ -219,6 +219,7 @@ const { dbState, fromMock, useAuthMock, resetDb } = vi.hoisted(() => {
         orders.push({ column, ascending: options.ascending !== false });
         return builder;
       }),
+      range: vi.fn(() => builder),
       update: vi.fn((patch) => {
         operation = 'update';
         updatePatch = patch;
@@ -330,7 +331,17 @@ describe('PR #46 — End-to-End SUPERADMIN Guard (UI + Service)', () => {
       const badge = within(row).getByText('Protected');
       expect(badge).toBeInTheDocument();
       expect(badge).toHaveAttribute('title', SUPERADMIN_MODIFICATION_ERROR);
-      expect(within(row).queryAllByRole('button')).toHaveLength(0);
+
+      const manageBtn = within(row).getByRole('button', {
+        name: /Manage Rights/i,
+      });
+      const toggleBtn = within(row).getByRole('button', {
+        name: /Activate|Deactivate/i,
+      });
+      expect(manageBtn).toBeDisabled();
+      expect(manageBtn).toHaveAttribute('title', SUPERADMIN_MODIFICATION_ERROR);
+      expect(toggleBtn).toBeDisabled();
+      expect(toggleBtn).toHaveAttribute('title', SUPERADMIN_MODIFICATION_ERROR);
     }
 
     expect(dbState.userUpdates).toHaveLength(0);

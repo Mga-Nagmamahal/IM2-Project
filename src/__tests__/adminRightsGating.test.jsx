@@ -70,6 +70,11 @@ vi.mock('../services/customerService', () => ({
   recoverCustomer: vi.fn(),
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  listAuditLogs: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+  getRecordAuditHistory: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+}));
+
 import { UserRightsProvider } from '../context/UserRightsContext.jsx';
 import App from '../App.jsx';
 import AdminPage from '../pages/AdminPage.jsx';

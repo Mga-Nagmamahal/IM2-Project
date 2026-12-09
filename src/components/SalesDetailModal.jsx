@@ -1,20 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoadingSpinner from './LoadingSpinner';
 import { getSalesDetail } from '../services/salesService';
-
-function formatCurrency(value) {
-  if (value === null || value === undefined || value === '') {
-    return '—';
-  }
-  const num = Number(value);
-  if (!Number.isFinite(num)) {
-    return '—';
-  }
-  return `PHP ${num.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
+import { useCanViewAuditStamp } from '../utils/auditStampVisibility';
+import { formatCurrency } from '../utils/reportExport';
 
 function formatQuantity(value) {
   if (value === null || value === undefined || value === '') {
@@ -28,18 +16,20 @@ function formatQuantity(value) {
 }
 
 /**
- * Read-only modal displaying a sales transaction header, itemized line items
- * with effective unit prices from priceHist, line subtotals, and grand total.
+ * Read-only modal displaying a sales transaction header, audit stamp, itemized
+ * line items with effective unit prices from pricehist, line subtotals, and
+ * grand total.
  */
 export function SalesDetailModal({
   isOpen = false,
-  transNo = null,
+  transno = null,
   sale = null,
   onClose,
 }) {
-  const resolvedTransNo =
-    (typeof transNo === 'string' && transNo.trim()) ||
-    (typeof sale?.transNo === 'string' && sale.transNo.trim()) ||
+  const canViewAuditStamp = useCanViewAuditStamp();
+  const resolvedTransno =
+    (typeof transno === 'string' && transno.trim()) ||
+    (typeof sale?.transno === 'string' && sale.transno.trim()) ||
     '';
 
   const [detail, setDetail] = useState(null);
@@ -52,7 +42,7 @@ export function SalesDetailModal({
   }, [onClose]);
 
   useEffect(() => {
-    if (!isOpen || !resolvedTransNo) {
+    if (!isOpen || !resolvedTransno) {
       setDetail(null);
       setError('');
       setLoading(false);
@@ -66,7 +56,7 @@ export function SalesDetailModal({
     setError('');
     setDetail(null);
 
-    Promise.resolve(getSalesDetail(resolvedTransNo))
+    Promise.resolve(getSalesDetail(resolvedTransno))
       .then((result) => {
         if (cancelled || requestId !== requestIdRef.current) {
           return;
@@ -100,10 +90,10 @@ export function SalesDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, resolvedTransNo]);
+  }, [isOpen, resolvedTransno]);
 
   useEffect(() => {
-    if (!isOpen || !resolvedTransNo) {
+    if (!isOpen || !resolvedTransno) {
       return undefined;
     }
 
@@ -117,17 +107,18 @@ export function SalesDetailModal({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, resolvedTransNo, handleClose]);
+  }, [isOpen, resolvedTransno, handleClose]);
 
-  if (!isOpen || !resolvedTransNo) {
+  if (!isOpen || !resolvedTransno) {
     return null;
   }
 
   const header = {
-    transNo: detail?.transNo ?? sale?.transNo ?? resolvedTransNo,
-    salesDate: detail?.salesDate ?? sale?.salesDate ?? '—',
-    custNo: detail?.custNo ?? sale?.custNo ?? '—',
-    empNo: detail?.empNo ?? sale?.empNo ?? '—',
+    transno: detail?.transno ?? sale?.transno ?? resolvedTransno,
+    salesdate: detail?.salesdate ?? sale?.salesdate ?? '—',
+    custno: detail?.custno ?? sale?.custno ?? '—',
+    empno: detail?.empno ?? sale?.empno ?? '—',
+    stamp: detail?.stamp ?? sale?.stamp ?? '—',
   };
 
   const items = Array.isArray(detail?.items) ? detail.items : [];
@@ -159,7 +150,7 @@ export function SalesDetailModal({
               Sales Transaction Details
             </h3>
             <span className="inline-flex items-center rounded-md border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-800">
-              {resolvedTransNo}
+              {resolvedTransno}
             </span>
           </div>
 
@@ -175,7 +166,7 @@ export function SalesDetailModal({
                 Transaction No
               </dt>
               <dd className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                {header.transNo || '—'}
+                {header.transno || '—'}
               </dd>
             </div>
             <div>
@@ -183,7 +174,7 @@ export function SalesDetailModal({
                 Sales Date
               </dt>
               <dd className="mt-1 text-sm font-medium text-slate-900">
-                {header.salesDate || '—'}
+                {header.salesdate || '—'}
               </dd>
             </div>
             <div>
@@ -191,7 +182,7 @@ export function SalesDetailModal({
                 Customer No
               </dt>
               <dd className="mt-1 font-mono text-sm font-medium text-slate-900">
-                {header.custNo || '—'}
+                {header.custno || '—'}
               </dd>
             </div>
             <div>
@@ -199,9 +190,19 @@ export function SalesDetailModal({
                 Employee No
               </dt>
               <dd className="mt-1 font-mono text-sm font-medium text-slate-900">
-                {header.empNo || '—'}
+                {header.empno || '—'}
               </dd>
             </div>
+            {canViewAuditStamp && (
+              <div className="col-span-2 border-t border-slate-200 pt-3 sm:col-span-4">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Audit Stamp
+                </dt>
+                <dd className="mt-1 font-mono text-xs text-slate-600">
+                  {header.stamp || '—'}
+                </dd>
+              </div>
+            )}
           </dl>
 
           {loading ? (
@@ -264,9 +265,9 @@ export function SalesDetailModal({
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
                   {items.map((item) => (
-                    <tr key={`${item.transNo}-${item.prodCode}`}>
+                    <tr key={`${item.transno}-${item.prodcode}`}>
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                        {item.prodCode}
+                        {item.prodcode}
                       </td>
                       <td className="px-4 py-3 text-slate-800">
                         {item.description || '—'}
@@ -279,11 +280,11 @@ export function SalesDetailModal({
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="font-mono text-slate-900">
-                          {formatCurrency(item.unitPrice)}
+                          {formatCurrency(item.unitprice)}
                         </div>
-                        {item.effDate && (
+                        {item.effdate && (
                           <div className="text-[11px] text-slate-500">
-                            Eff. {item.effDate}
+                            Eff. {item.effdate}
                           </div>
                         )}
                       </td>

@@ -109,7 +109,7 @@ const INITIAL_CUSTOMERS = [
     custname: 'Alpha Corp',
     address: '100 Main St',
     payterm: '30D',
-    record_status: RECORD_STATUS.ACTIVE,
+    is_deleted: false,
     stamp: 'ADD admin_e2e 2026-12-01 09:00 AM',
   },
   {
@@ -117,7 +117,7 @@ const INITIAL_CUSTOMERS = [
     custname: 'Beta Archived',
     address: '200 Side St',
     payterm: 'COD',
-    record_status: RECORD_STATUS.INACTIVE,
+    is_deleted: true,
     stamp: 'DELETE admin_e2e 2026-12-02 10:00 AM',
   },
 ];
@@ -169,6 +169,7 @@ const {
   signInWithPasswordMock,
   signOutMock,
   fromMock,
+  rpcMock,
   resetDb,
 } = vi.hoisted(() => {
   const listeners = new Set();
@@ -192,6 +193,9 @@ const {
     }
     if (tableName === 'customer') {
       return state.customers;
+    }
+    if (tableName === 'customer_active') {
+      return state.customers.filter((row) => !row.is_deleted);
     }
     return [];
   }
@@ -426,6 +430,31 @@ const {
     return { error: null };
   });
 
+  const rpc = vi.fn((fnName, params = {}) => {
+    let resultPromise;
+    if (fnName === 'rpc_create_customer') {
+      const row = {
+        custno: params.p_custno,
+        custname: params.p_custname,
+        address: params.p_address ?? null,
+        payterm: params.p_payterm,
+        is_deleted: false,
+        stamp: `ADD ${params.p_actor || 'system'} 2026-12-09 05:00 PM`,
+      };
+      state.customers.push(row);
+      state.customerInserts.push({ ...row });
+      resultPromise = Promise.resolve({ data: { ...row }, error: null });
+    } else {
+      resultPromise = Promise.resolve({ data: null, error: null });
+    }
+    return {
+      single: () => resultPromise,
+      maybeSingle: () => resultPromise,
+      then: (onFulfilled, onRejected) =>
+        resultPromise.then(onFulfilled, onRejected),
+    };
+  });
+
   return {
     dbState: state,
     authListeners: listeners,
@@ -434,6 +463,7 @@ const {
     signInWithPasswordMock: signInWithPassword,
     signOutMock: signOut,
     fromMock: vi.fn((tableName) => createQueryBuilder(tableName)),
+    rpcMock: rpc,
     resetDb: (users, rights, customers) => {
       state.users = users.map((row) => ({ ...row }));
       state.rights = rights.map((row) => ({ ...row }));
@@ -457,6 +487,7 @@ vi.mock('../lib/supabaseClient', () => ({
       signOut: signOutMock,
     },
     from: fromMock,
+    rpc: rpcMock,
   },
 }));
 
@@ -680,7 +711,7 @@ describe('PR #49 — End-to-End RBAC Rights Propagation & Protection', () => {
       custname: 'Gamma Trading',
       address: '99 Hope St',
       payterm: '30D',
-      record_status: RECORD_STATUS.ACTIVE,
+      is_deleted: false,
     });
     expect(dbState.customerInserts[0].stamp).toMatch(/^ADD user_e2e /);
 
@@ -746,7 +777,16 @@ describe('PR #49 — End-to-End RBAC Rights Propagation & Protection', () => {
       'title',
       SUPERADMIN_MODIFICATION_ERROR
     );
-    expect(within(superadminRow).queryAllByRole('button')).toHaveLength(0);
+    const superManageBtn = within(superadminRow).getByRole('button', {
+      name: /Manage Rights/i,
+    });
+    const superToggleBtn = within(superadminRow).getByRole('button', {
+      name: /Activate|Deactivate/i,
+    });
+    expect(superManageBtn).toBeDisabled();
+    expect(superManageBtn).toHaveAttribute('title', SUPERADMIN_MODIFICATION_ERROR);
+    expect(superToggleBtn).toBeDisabled();
+    expect(superToggleBtn).toHaveAttribute('title', SUPERADMIN_MODIFICATION_ERROR);
 
     const standardUserRow = appScope.getByText('user_e2e').closest('tr');
     expect(

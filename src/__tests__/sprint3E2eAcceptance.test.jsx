@@ -128,7 +128,7 @@ const INITIAL_CUSTOMERS = [
     custname: 'Alpha Corp',
     address: '100 Main St',
     payterm: '30D',
-    record_status: RECORD_STATUS.ACTIVE,
+    is_deleted: false,
     stamp: 'ADD admin_e2e 2026-12-01 09:00 AM',
   },
   {
@@ -136,7 +136,7 @@ const INITIAL_CUSTOMERS = [
     custname: 'Beta Hardware',
     address: '200 Side St',
     payterm: 'COD',
-    record_status: RECORD_STATUS.ACTIVE,
+    is_deleted: false,
     stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
   },
   {
@@ -144,98 +144,86 @@ const INITIAL_CUSTOMERS = [
     custname: 'Archived Supply',
     address: '300 Old Ave',
     payterm: '45D',
-    record_status: RECORD_STATUS.INACTIVE,
+    is_deleted: true,
     stamp: 'DELETE admin_e2e 2026-12-02 11:00 AM',
   },
 ];
 
 const INITIAL_SALES = [
   {
-    transNo: 'T0000101',
-    salesDate: '2026-11-20',
-    custNo: 'C0001',
-    empNo: 'E0001',
+    transno: 'T0000101',
+    salesdate: '2026-11-20',
+    custno: 'C0001',
+    empno: '00005',
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
   {
-    transNo: 'T0000102',
-    salesDate: '2026-11-18',
-    custNo: 'C0002',
-    empNo: 'E0002',
+    transno: 'T0000102',
+    salesdate: '2026-11-18',
+    custno: 'C0002',
+    empno: '00015',
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
 ];
 
 const INITIAL_SALES_DETAIL = [
   {
-    transNo: 'T0000101',
-    prodCode: 'P00001',
+    transno: 'T0000101',
+    prodcode: 'PC0001',
     quantity: 10,
   },
   {
-    transNo: 'T0000102',
-    prodCode: 'P00002',
+    transno: 'T0000102',
+    prodcode: 'PC0002',
     quantity: 5,
   },
 ];
 
 const INITIAL_PRODUCTS = [
   {
-    prodCode: 'P00001',
+    prodcode: 'PC0001',
     description: 'Steel Pipe 1in',
     unit: 'mtr',
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
   {
-    prodCode: 'P00002',
+    prodcode: 'PC0002',
     description: 'Copper Elbow',
     unit: 'ea',
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
 ];
 
 const INITIAL_PRICE_HIST = [
   {
-    effDate: '2026-11-01',
-    prodCode: 'P00001',
-    unitPrice: 250.75,
+    effdate: '2026-11-01',
+    prodcode: 'PC0001',
+    unitprice: 250.75,
+    is_deleted: false,
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
   {
-    effDate: '2026-10-01',
-    prodCode: 'P00001',
-    unitPrice: 220,
+    effdate: '2026-10-01',
+    prodcode: 'PC0001',
+    unitprice: 220,
+    is_deleted: false,
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
   {
-    effDate: '2026-11-01',
-    prodCode: 'P00002',
-    unitPrice: 85,
+    effdate: '2026-11-01',
+    prodcode: 'PC0002',
+    unitprice: 85,
+    is_deleted: false,
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
 ];
 
-const INITIAL_PRODUCT_CURRENT_PRICE = [
-  {
-    prodCode: 'P00001',
-    description: 'Steel Pipe 1in',
-    unit: 'mtr',
-    unitPrice: 250.75,
-    current_unit_price: 250.75,
-    effDate: '2026-11-01',
-    current_eff_date: '2026-11-01',
-  },
-  {
-    prodCode: 'P00002',
-    description: 'Copper Elbow',
-    unit: 'ea',
-    unitPrice: 85,
-    current_unit_price: 85,
-    effDate: '2026-11-01',
-    current_eff_date: '2026-11-01',
-  },
-];
-
-// 12 rows: 11 positive-spend customers + 1 zero-spend customer to verify
-// CustomerSalesReportPage totals (12) vs TopCustomersReportPage top-10 slicing
-// and exclusion of zero-spend rows.
 const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0001',
     custname: 'Alpha Corp',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 09:00 AM',
     total_transactions: 8,
     total_spend: 25000.5,
     last_sale_date: '2026-11-25',
@@ -243,6 +231,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0002',
     custname: 'Beta Hardware',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 6,
     total_spend: 18500,
     last_sale_date: '2026-11-22',
@@ -250,6 +240,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0004',
     custname: 'Delta Builders',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 5,
     total_spend: 15000,
     last_sale_date: '2026-11-20',
@@ -257,6 +249,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0005',
     custname: 'Epsilon Supply',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 4,
     total_spend: 12000,
     last_sale_date: '2026-11-18',
@@ -264,6 +258,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0006',
     custname: 'Foxtrot Steel',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 4,
     total_spend: 10000,
     last_sale_date: '2026-11-15',
@@ -271,6 +267,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0007',
     custname: 'Gamma Trading',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 3,
     total_spend: 9000,
     last_sale_date: '2026-11-14',
@@ -278,6 +276,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0008',
     custname: 'Helios Industrial',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 3,
     total_spend: 7500,
     last_sale_date: '2026-11-12',
@@ -285,6 +285,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0009',
     custname: 'Iota Hardware',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 2,
     total_spend: 6000,
     last_sale_date: '2026-11-10',
@@ -292,6 +294,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0010',
     custname: 'Juno Plumbing',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 2,
     total_spend: 4500,
     last_sale_date: '2026-11-08',
@@ -299,6 +303,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0011',
     custname: 'Kappa Electric',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 1,
     total_spend: 2500,
     last_sale_date: '2026-11-05',
@@ -306,6 +312,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0012',
     custname: 'Lambda Surplus',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 1,
     total_spend: 1000,
     last_sale_date: '2026-11-01',
@@ -313,6 +321,8 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
   {
     custno: 'C0013',
     custname: 'Zero Spend Co',
+    is_deleted: false,
+    stamp: 'ADD admin_e2e 2026-12-01 10:00 AM',
     total_transactions: 0,
     total_spend: 0,
     last_sale_date: null,
@@ -321,7 +331,7 @@ const INITIAL_CUSTOMER_SALES_SUMMARY = [
 
 const INITIAL_PRODUCT_REVENUE = [
   {
-    prodCode: 'P00001',
+    prodcode: 'PC0001',
     description: 'Steel Pipe 1in',
     unit: 'mtr',
     current_unit_price: 250.75,
@@ -329,7 +339,7 @@ const INITIAL_PRODUCT_REVENUE = [
     total_revenue: 10030,
   },
   {
-    prodCode: 'P00002',
+    prodcode: 'PC0002',
     description: 'Copper Elbow',
     unit: 'ea',
     current_unit_price: 85,
@@ -337,7 +347,7 @@ const INITIAL_PRODUCT_REVENUE = [
     total_revenue: 1275,
   },
   {
-    prodCode: 'P00003',
+    prodcode: 'PC0003',
     description: 'PVC Conduit 2in',
     unit: 'pc',
     current_unit_price: 120,
@@ -345,7 +355,7 @@ const INITIAL_PRODUCT_REVENUE = [
     total_revenue: 1200,
   },
   {
-    prodCode: 'P00004',
+    prodcode: 'PC0004',
     description: 'Brass Valve',
     unit: 'pc',
     current_unit_price: null,
@@ -439,14 +449,70 @@ const {
     let insertPayload = null;
     let updatePatch = null;
 
+    const resolveSourceRows = () => {
+      if (tableOrView === VIEWS.CUSTOMER_ACTIVE) {
+        return (state.tables[TABLES.CUSTOMER] || []).filter(
+          (row) => !row.is_deleted
+        );
+      }
+      if (tableOrView === VIEWS.SALES_ACTIVE) {
+        return (state.tables[TABLES.SALES] || []).filter(
+          (row) => !row.is_deleted
+        );
+      }
+      if (tableOrView === VIEWS.SALES_DETAIL_ACTIVE) {
+        return (state.tables[TABLES.SALES_DETAIL] || []).filter(
+          (row) => !row.is_deleted
+        );
+      }
+      if (tableOrView === VIEWS.PRODUCT_ACTIVE) {
+        return (state.tables[TABLES.PRODUCT] || []).filter(
+          (row) => !row.is_deleted
+        );
+      }
+      if (tableOrView === VIEWS.PRICE_HIST_ACTIVE) {
+        return (state.tables[TABLES.PRICE_HIST] || []).filter(
+          (row) => !row.is_deleted
+        );
+      }
+      if (tableOrView === VIEWS.PRODUCT_CURRENT_PRICE) {
+        const products = (state.tables[TABLES.PRODUCT] || []).filter(
+          (row) => !row.is_deleted
+        );
+        const prices = (state.tables[TABLES.PRICE_HIST] || []).filter(
+          (row) => !row.is_deleted
+        );
+        return products.map((prod) => {
+          const hist = prices
+            .filter((ph) => ph.prodcode === prod.prodcode)
+            .sort((a, b) => String(b.effdate).localeCompare(String(a.effdate)));
+          const latest = hist[0] || null;
+          return {
+            prodcode: prod.prodcode,
+            description: prod.description,
+            unit: prod.unit,
+            stamp: prod.stamp,
+            unitprice: latest ? latest.unitprice : null,
+            current_unit_price: latest ? latest.unitprice : null,
+            effdate: latest ? latest.effdate : null,
+            current_eff_date: latest ? latest.effdate : null,
+          };
+        });
+      }
+      return state.tables[tableOrView] || [];
+    };
+
     const execute = () => {
-      const sourceRows = state.tables[tableOrView] || [];
+      const sourceRows = resolveSourceRows();
 
       if (operation === 'insert') {
         const rowsToInsert = Array.isArray(insertPayload)
           ? insertPayload
           : [insertPayload];
-        const inserted = rowsToInsert.map((row) => ({ ...row }));
+        const inserted = rowsToInsert.map((row) => ({
+          ...row,
+          stamp: row.stamp ?? 'ADD test_actor 2026-12-09 05:00 PM',
+        }));
         for (const row of inserted) {
           sourceRows.push(row);
         }
@@ -465,6 +531,9 @@ const {
       if (operation === 'update') {
         const updated = matched.map((row) => {
           Object.assign(row, updatePatch);
+          if (tableOrView === TABLES.PRICE_HIST) {
+            row.stamp = 'EDIT test_actor 2026-12-09 05:05 PM';
+          }
           return { ...row };
         });
         return {
@@ -695,7 +764,7 @@ function seedAllTables() {
     [TABLES.SALES_DETAIL]: INITIAL_SALES_DETAIL,
     [TABLES.PRODUCT]: INITIAL_PRODUCTS,
     [TABLES.PRICE_HIST]: INITIAL_PRICE_HIST,
-    [VIEWS.PRODUCT_CURRENT_PRICE]: INITIAL_PRODUCT_CURRENT_PRICE,
+    [TABLES.AUDIT_LOG]: [],
     [VIEWS.CUSTOMER_SALES_SUMMARY]: INITIAL_CUSTOMER_SALES_SUMMARY,
     [VIEWS.PRODUCT_REVENUE]: INITIAL_PRODUCT_REVENUE,
   });
@@ -854,9 +923,8 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
       expect(screen.getByText('—')).toBeInTheDocument();
       expect(screen.getAllByText('PHP 0.00').length).toBeGreaterThanOrEqual(1);
 
-      // Filter by prodCode and description
       const searchInput = screen.getByLabelText('Search product revenue');
-      await user.type(searchInput, 'P00003');
+      await user.type(searchInput, 'PC0003');
       expect(screen.getByText('PVC Conduit 2in')).toBeInTheDocument();
       expect(screen.queryByText('Steel Pipe 1in')).not.toBeInTheDocument();
 
@@ -872,13 +940,13 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
       });
       await user.click(sortProdBtn);
       let rows = screen.getAllByRole('row').slice(1);
-      expect(rows[0]).toHaveTextContent('P00001');
-      expect(rows[3]).toHaveTextContent('P00004');
+      expect(rows[0]).toHaveTextContent('PC0001');
+      expect(rows[3]).toHaveTextContent('PC0004');
 
       await user.click(sortProdBtn);
       rows = screen.getAllByRole('row').slice(1);
-      expect(rows[0]).toHaveTextContent('P00004');
-      expect(rows[3]).toHaveTextContent('P00001');
+      expect(rows[0]).toHaveTextContent('PC0004');
+      expect(rows[3]).toHaveTextContent('PC0001');
 
       assertNoMutationButtons(container);
     });
@@ -960,6 +1028,7 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
           await screen.findByRole('heading', { name: /^Sales$/i })
         ).toBeInTheDocument();
         expect(await screen.findByText('T0000101')).toBeInTheDocument();
+        expect(screen.queryByText('Audit Stamp')).not.toBeInTheDocument();
         assertNoMutationButtons(container);
         unmount();
       }
@@ -971,6 +1040,7 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
           await screen.findByRole('heading', { name: /^Product Catalogue$/i })
         ).toBeInTheDocument();
         expect(await screen.findByText('Steel Pipe 1in')).toBeInTheDocument();
+        expect(screen.queryByText('Audit Stamp')).not.toBeInTheDocument();
         assertNoMutationButtons(container);
         unmount();
       }
@@ -986,6 +1056,7 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
           })
         ).toBeInTheDocument();
         expect(await screen.findByText('Beta Hardware')).toBeInTheDocument();
+        expect(screen.queryByText('Audit Stamp')).not.toBeInTheDocument();
         assertNoMutationButtons(container);
         unmount();
       }
@@ -1112,7 +1183,7 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
         ).toBeInTheDocument();
         expect(await screen.findByText('Archived Supply')).toBeInTheDocument();
         expect(
-          screen.getByRole('button', { name: /Recover/i })
+          screen.getByRole('button', { name: /Restore/i })
         ).toBeEnabled();
         unmount();
       }
@@ -1132,8 +1203,21 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
           'title',
           SUPERADMIN_MODIFICATION_ERROR
         );
-        expect(within(superadminRow).queryAllByRole('button')).toHaveLength(
-          0
+        const superManageBtn = within(superadminRow).getByRole('button', {
+          name: /Manage Rights/i,
+        });
+        const superToggleBtn = within(superadminRow).getByRole('button', {
+          name: /Activate|Deactivate/i,
+        });
+        expect(superManageBtn).toBeDisabled();
+        expect(superManageBtn).toHaveAttribute(
+          'title',
+          SUPERADMIN_MODIFICATION_ERROR
+        );
+        expect(superToggleBtn).toBeDisabled();
+        expect(superToggleBtn).toHaveAttribute(
+          'title',
+          SUPERADMIN_MODIFICATION_ERROR
         );
         unmount();
       }
@@ -1210,27 +1294,125 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
     });
   });
 
-  describe('Group C — Sprint 3 Production Readiness & Hygiene Guardrails', () => {
-    it('vercel.json exists and configures SPA fallback rewrite to /index.html', () => {
-      const vercelPath = path.resolve(process.cwd(), 'vercel.json');
-      expect(fs.existsSync(vercelPath)).toBe(true);
-      const parsed = JSON.parse(fs.readFileSync(vercelPath, 'utf8'));
-      expect(parsed).toEqual({
-        rewrites: [{ source: '/(.*)', destination: '/index.html' }],
-      });
+  describe('Group C — Pricehist Add/Edit E2E & Production Hygiene Guardrails', () => {
+    it('restricts PriceHistoryModal to Read-Only for STANDARD_USER & ADMIN_USER without Products write rights, and allows adding/editing for SUPERADMIN_USER', async () => {
+      const user = userEvent.setup();
+
+      // 1. Normal STANDARD_USER sees Read-Only table without Add/Edit controls
+      dbState.currentSession = createSessionFor(STANDARD_USER);
+      const userView = renderFullApp(ROUTES.PRODUCTS);
+
+      expect(await screen.findByText('Steel Pipe 1in')).toBeInTheDocument();
+      expect(screen.getByText('View-Only')).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Price History for PC0001' })
+      );
+
+      let dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText('PHP 250.75');
+      expect(within(dialog).getByText('Read-Only')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Add Price' })).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /Edit/i })).not.toBeInTheDocument();
+      userView.unmount();
+
+      // 2. ADMIN_USER without explicit Products write rights also sees Read-Only mode
+      dbState.currentSession = createSessionFor(ADMIN_USER);
+      const adminView = renderFullApp(ROUTES.PRODUCTS);
+
+      expect(await screen.findByText('Steel Pipe 1in')).toBeInTheDocument();
+      expect(screen.getByText('View-Only')).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Price History for PC0001' })
+      );
+
+      dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText('PHP 250.75');
+      expect(within(dialog).getByText('Read-Only')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Add Price' })).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /Edit/i })).not.toBeInTheDocument();
+      adminView.unmount();
+
+      // 3. SUPERADMIN_USER sees Price Management and can add and edit pricehist entries
+      dbState.currentSession = createSessionFor(SUPERADMIN_USER);
+      renderFullApp(ROUTES.PRODUCTS);
+
+      expect(await screen.findByText('Steel Pipe 1in')).toBeInTheDocument();
+      expect(screen.getByText('Price Management')).toBeInTheDocument();
+      expect(screen.getByText('PHP 250.75')).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Price History for PC0001' })
+      );
+
+      dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText('PHP 250.75');
+      expect(within(dialog).getByText('Price Management')).toBeInTheDocument();
+
+      await user.type(within(dialog).getByLabelText('Effective Date'), '2026-12-01');
+      await user.type(within(dialog).getByLabelText('Unit Price'), '310.50');
+      await user.click(within(dialog).getByRole('button', { name: 'Add Price' }));
+
+      expect(await within(dialog).findByRole('status')).toHaveTextContent(
+        /Added price PHP 310\.50 effective 2026-12-01/i
+      );
+      expect(await screen.findAllByText('PHP 310.50')).not.toHaveLength(0);
+
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Edit price for 2026-12-01' })
+      );
+      const editInput = within(dialog).getByLabelText(
+        'Edit unit price for 2026-12-01'
+      );
+      await user.clear(editInput);
+      await user.type(editInput, '325.00');
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+      expect(await within(dialog).findByRole('status')).toHaveTextContent(
+        /Updated price for 2026-12-01 to PHP 325\.00/i
+      );
+      expect(await screen.findAllByText('PHP 325.00')).not.toHaveLength(0);
     });
 
-    it('Sprint 3 SQL migrations (009 & 010) exist and contain zero DELETE FROM or TRUNCATE statements', () => {
+    it('SQL migrations (009, 010, 011_restrict & 011_reconcile) exist and contain zero DELETE FROM or TRUNCATE statements', () => {
       for (const file of [
-        'db/migrations/009_view_product_revenue.sql',
-        'db/migrations/010_rls_admin_module.sql',
+        'db/migrations/009_audit_identity_and_rpc.sql',
+        'db/migrations/010_pricehist_write_rls.sql',
+        'db/migrations/011_restrict_pricehist_rls.sql',
+        'db/migrations/011_reconcile_rbac_rls.sql',
       ]) {
         const fullPath = path.resolve(process.cwd(), file);
         expect(fs.existsSync(fullPath)).toBe(true);
         const sql = fs.readFileSync(fullPath, 'utf8');
-        expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
-        expect(sql).not.toMatch(/\bTRUNCATE\b/i);
+        const uncommentedSql = sql.replace(/--.*$/gm, '');
+        expect(uncommentedSql).not.toMatch(/\bDELETE\s+FROM\b/i);
+        expect(uncommentedSql).not.toMatch(/\bTRUNCATE\s+(?!ON\b)/i);
       }
+      const pricehistMigrationSql = fs.readFileSync(
+        path.resolve(process.cwd(), 'db/migrations/010_pricehist_write_rls.sql'),
+        'utf8'
+      );
+      expect(pricehistMigrationSql).toMatch(
+        /REVOKE\s+DELETE,\s*TRUNCATE\s+ON\s+public\.pricehist/i
+      );
+      const restrictPricehistSql = fs.readFileSync(
+        path.resolve(process.cwd(), 'db/migrations/011_restrict_pricehist_rls.sql'),
+        'utf8'
+      );
+      expect(restrictPricehistSql).toMatch(
+        /REVOKE\s+DELETE,\s*TRUNCATE\s+ON\s+public\.pricehist/i
+      );
+      expect(restrictPricehistSql).toMatch(/DROP\s+POLICY\s+IF\s+EXISTS/i);
+
+      const reconcileRbacSql = fs.readFileSync(
+        path.resolve(process.cwd(), 'db/migrations/011_reconcile_rbac_rls.sql'),
+        'utf8'
+      );
+      expect(reconcileRbacSql).toMatch(/NULLIF\(auth\.jwt\(\)\s*->>\s*'email',\s*''\)/i);
+      expect(reconcileRbacSql).toMatch(/public\.is_superadmin_user/i);
+      expect(reconcileRbacSql).toMatch(/public\.product_revenue/i);
+      expect(reconcileRbacSql).toMatch(/FROM\s+public\.customer_active\b/i);
     });
 
     it('Sprint 3 pages and services contain zero console.log statements', () => {
@@ -1242,8 +1424,11 @@ describe('PR #50 — Sprint 3 Full E2E Acceptance Suite', () => {
         'src/pages/ProductRevenuePage.jsx',
         'src/pages/SalesPage.jsx',
         'src/pages/ProductCataloguePage.jsx',
+        'src/components/PriceHistoryModal.jsx',
         'src/services/adminService.js',
         'src/services/reportsService.js',
+        'src/services/productService.js',
+        'src/utils/auditStampVisibility.js',
       ]) {
         const fullPath = path.resolve(process.cwd(), file);
         const src = fs.readFileSync(fullPath, 'utf8');

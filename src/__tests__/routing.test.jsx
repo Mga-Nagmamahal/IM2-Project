@@ -121,6 +121,7 @@ describe('PR #17 Protected Routes, RightGate, AppShell, and Auth Wiring', () => 
     [ROUTES.PRODUCTS, /^Product Catalogue$/i],
     [ROUTES.DELETED_CUSTOMERS, /^Deleted Customers$/i],
     [ROUTES.ADMIN, /^Admin$/i],
+    [ROUTES.AUDIT_LOG, /^Audit Log$/i],
     [ROUTES.REPORTS_CUSTOMER_SALES, /^Customer Sales Report$/i],
     [ROUTES.REPORTS_TOP_CUSTOMERS, /^Top Customers Report$/i],
     [ROUTES.REPORTS_PRODUCT_REVENUE, /^Product Revenue Report$/i],

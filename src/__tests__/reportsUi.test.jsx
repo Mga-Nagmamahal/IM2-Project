@@ -34,6 +34,7 @@ const SAMPLE_CUSTOMER_SALES = [
   {
     custno: 'C0001',
     custname: 'Acme Trading',
+    stamp: 'ADD system 2026-12-01 09:00 AM',
     total_transactions: 5,
     total_spend: 12500.5,
     last_sale_date: '2026-11-20',
@@ -41,6 +42,7 @@ const SAMPLE_CUSTOMER_SALES = [
   {
     custno: 'C0002',
     custname: 'Beta Hardware',
+    stamp: 'ADD system 2026-12-01 09:01 AM',
     total_transactions: 2,
     total_spend: 3200,
     last_sale_date: '2026-10-15',
@@ -48,6 +50,7 @@ const SAMPLE_CUSTOMER_SALES = [
   {
     custno: 'C0003',
     custname: 'Zero Spend Co',
+    stamp: 'ADD system 2026-12-01 09:02 AM',
     total_transactions: 0,
     total_spend: 0,
     last_sale_date: null,
@@ -64,7 +67,7 @@ const SAMPLE_TOP_CUSTOMERS = Array.from({ length: 10 }, (_, idx) => ({
 
 const SAMPLE_PRODUCT_REVENUE = [
   {
-    prodCode: 'P00001',
+    prodcode: 'PC0001',
     description: 'Steel Pipe 1in',
     unit: 'mtr',
     current_unit_price: 250.75,
@@ -72,7 +75,7 @@ const SAMPLE_PRODUCT_REVENUE = [
     total_revenue: 10030,
   },
   {
-    prodCode: 'P00002',
+    prodcode: 'PC0002',
     description: 'Brass Valve',
     unit: 'pc',
     current_unit_price: null,
@@ -80,7 +83,7 @@ const SAMPLE_PRODUCT_REVENUE = [
     total_revenue: 0,
   },
   {
-    prodCode: 'P00003',
+    prodcode: 'PC0003',
     description: 'Copper Elbow',
     unit: 'ea',
     current_unit_price: 85,
@@ -206,7 +209,7 @@ describe('PR #44 View-Only Reports UI', () => {
   });
 
   describe('CustomerSalesReportPage', () => {
-    it('renders loading state with zero buttons, then renders KPI cards, formatted metrics, customer links, and zero mutation buttons', async () => {
+    it('renders loading state with zero buttons, then renders KPI cards, formatted metrics, customer links, stamp, and zero mutation buttons', async () => {
       let resolveSummary;
       getCustomerSalesSummaryMock.mockImplementationOnce(
         () =>
@@ -245,6 +248,7 @@ describe('PR #44 View-Only Reports UI', () => {
       expect(acmeLink).toHaveAttribute('href', `${ROUTES.CUSTOMERS}/C0001`);
       expect(screen.getByText('PHP 12,500.50')).toBeInTheDocument();
       expect(screen.getByText('2026-11-20')).toBeInTheDocument();
+      expect(screen.getByText('ADD system 2026-12-01 09:00 AM')).toBeInTheDocument();
       expect(screen.getByText('Beta Hardware')).toBeInTheDocument();
       expect(screen.getByText('PHP 3,200.00')).toBeInTheDocument();
       expect(screen.getByText('Zero Spend Co')).toBeInTheDocument();
@@ -287,7 +291,6 @@ describe('PR #44 View-Only Reports UI', () => {
       await user.click(screen.getByRole('button', { name: 'Clear search' }));
       expect(screen.getByText('Acme Trading')).toBeInTheDocument();
 
-      // Sort by Customer No ascending, then toggle descending
       await user.click(
         screen.getByRole('button', { name: 'Sort by Customer No' })
       );
@@ -347,7 +350,6 @@ describe('PR #44 View-Only Reports UI', () => {
       const user = userEvent.setup();
       csvSpies = setupCsvDownloadSpies();
 
-      // Provide out-of-order rows to verify defensive ranking
       const shuffled = [...SAMPLE_TOP_CUSTOMERS].reverse();
       getTopCustomersMock.mockResolvedValueOnce({
         data: shuffled,
@@ -463,7 +465,7 @@ describe('PR #44 View-Only Reports UI', () => {
       expect(screen.getByText('55')).toBeInTheDocument();
       expect(screen.getByText('PHP 11,305.00')).toBeInTheDocument();
 
-      expect(screen.getByText('P00001')).toBeInTheDocument();
+      expect(screen.getByText('PC0001')).toBeInTheDocument();
       expect(screen.getByText('mtr')).toBeInTheDocument();
       expect(screen.getByText('PHP 250.75')).toBeInTheDocument();
       expect(screen.getByText('PHP 10,030.00')).toBeInTheDocument();
@@ -475,7 +477,7 @@ describe('PR #44 View-Only Reports UI', () => {
       assertNoMutationButtons(container);
     });
 
-    it('filters by prodCode and description, sorts columns, exports CSV, and recovers via Retry', async () => {
+    it('filters by prodcode and description, sorts columns, exports CSV, and recovers via Retry', async () => {
       const user = userEvent.setup();
       csvSpies = setupCsvDownloadSpies();
 
@@ -500,7 +502,7 @@ describe('PR #44 View-Only Reports UI', () => {
 
       const searchInput = screen.getByLabelText('Search product revenue');
 
-      await user.type(searchInput, 'p00003');
+      await user.type(searchInput, 'pc0003');
       expect(screen.getByText('Copper Elbow')).toBeInTheDocument();
       expect(screen.queryByText('Steel Pipe 1in')).not.toBeInTheDocument();
 
@@ -522,15 +524,15 @@ describe('PR #44 View-Only Reports UI', () => {
         screen.getByRole('button', { name: 'Sort by Product Code' })
       );
       let rows = screen.getAllByRole('row').slice(1);
-      expect(rows[0]).toHaveTextContent('P00001');
-      expect(rows[2]).toHaveTextContent('P00003');
+      expect(rows[0]).toHaveTextContent('PC0001');
+      expect(rows[2]).toHaveTextContent('PC0003');
 
       await user.click(
         screen.getByRole('button', { name: 'Sort by Product Code' })
       );
       rows = screen.getAllByRole('row').slice(1);
-      expect(rows[0]).toHaveTextContent('P00003');
-      expect(rows[2]).toHaveTextContent('P00001');
+      expect(rows[0]).toHaveTextContent('PC0003');
+      expect(rows[2]).toHaveTextContent('PC0001');
 
       await user.click(screen.getByRole('button', { name: 'Export CSV' }));
       expect(csvSpies.createObjectURLSpy).toHaveBeenCalledTimes(1);

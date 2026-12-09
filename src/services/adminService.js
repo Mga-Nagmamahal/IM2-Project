@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient';
 import { TABLES, USER_TYPES, RECORD_STATUS } from '../constants/cmsContract';
+import { normalizeDatabaseError } from '../utils/dbError';
 import { formatStamp } from '../utils/stamp';
 
 export const SUPERADMIN_MODIFICATION_ERROR =
@@ -20,40 +21,10 @@ function normalizeTrimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeServiceError(error, fallbackMessage) {
-  if (error instanceof Error && error.message?.trim()) {
-    return error;
-  }
-
-  if (
-    error &&
-    typeof error === 'object' &&
-    typeof error.message === 'string' &&
-    error.message.trim()
-  ) {
-    const normalized = new Error(error.message.trim());
-    if (error.status !== undefined) {
-      normalized.status = error.status;
-    }
-    if (error.code !== undefined) {
-      normalized.code = error.code;
-    }
-    if (error.details !== undefined) {
-      normalized.details = error.details;
-    }
-    if (error.hint !== undefined) {
-      normalized.hint = error.hint;
-    }
-    return normalized;
-  }
-
-  return new Error(fallbackMessage);
-}
-
 function errorResult(error, fallbackMessage) {
   return {
     data: null,
-    error: normalizeServiceError(error, fallbackMessage),
+    error: normalizeDatabaseError(error, fallbackMessage),
   };
 }
 
@@ -118,7 +89,7 @@ async function assertTargetNotSuperadmin(userId, actorUserType) {
     if (error) {
       return {
         ok: false,
-        error: normalizeServiceError(error, 'Unable to verify target user.'),
+        error: normalizeDatabaseError(error, 'Unable to verify target user.'),
       };
     }
 
@@ -143,7 +114,7 @@ async function assertTargetNotSuperadmin(userId, actorUserType) {
   } catch (err) {
     return {
       ok: false,
-      error: normalizeServiceError(err, 'Unable to verify target user.'),
+      error: normalizeDatabaseError(err, 'Unable to verify target user.'),
     };
   }
 }

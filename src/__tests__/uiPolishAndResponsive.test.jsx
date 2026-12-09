@@ -111,6 +111,11 @@ vi.mock('../services/reportsService', () => ({
   getProductRevenue: getProductRevenueMock,
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  listAuditLogs: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+  getRecordAuditHistory: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+}));
+
 import App from '../App.jsx';
 import AppShell from '../components/AppShell.jsx';
 import CustomerListPage from '../pages/CustomerListPage.jsx';
@@ -129,7 +134,7 @@ const SAMPLE_CUSTOMER = {
   custname: 'Acme Trading',
   address: '123 Rizal Ave, Manila',
   payterm: '30D',
-  record_status: RECORD_STATUS.ACTIVE,
+  is_deleted: false,
   stamp: 'ADD admin 2026-12-01 09:00 AM',
 };
 
@@ -138,23 +143,25 @@ const SAMPLE_INACTIVE_CUSTOMER = {
   custname: 'Closed Corp',
   address: '789 Taft Ave, Pasay',
   payterm: '45D',
-  record_status: RECORD_STATUS.INACTIVE,
+  is_deleted: true,
   stamp: 'DELETE admin 2026-12-03 04:30 PM',
 };
 
 const SAMPLE_SALE = {
-  transNo: 'TR000001',
-  salesDate: '2026-11-20',
-  custNo: 'C0001',
-  empNo: 'E0001',
+  transno: 'TR000001',
+  salesdate: '2026-11-20',
+  custno: 'C0001',
+  empno: '00005',
+  stamp: 'ADD system 2026-12-01 09:00 AM',
 };
 
 const SAMPLE_PRODUCT = {
-  prodCode: 'P00001',
+  prodcode: 'PC0001',
   description: 'Industrial Steel Pipe',
   unit: 'mtr',
-  unitPrice: 1240,
-  effDate: '2026-11-01',
+  unitprice: 1240,
+  effdate: '2026-11-01',
+  stamp: 'ADD system 2026-12-01 09:00 AM',
 };
 
 const SAMPLE_USER = {
@@ -172,6 +179,7 @@ const SAMPLE_CUSTOMER_SALES = [
   {
     custno: 'C0001',
     custname: 'Acme Trading',
+    stamp: 'ADD admin 2026-12-01 09:00 AM',
     total_transactions: 5,
     total_spend: 12500.5,
     last_sale_date: '2026-11-20',
@@ -190,7 +198,7 @@ const SAMPLE_TOP_CUSTOMERS = [
 
 const SAMPLE_PRODUCT_REVENUE = [
   {
-    prodCode: 'P00001',
+    prodcode: 'PC0001',
     description: 'Industrial Steel Pipe',
     unit: 'mtr',
     current_unit_price: 1240,
@@ -237,11 +245,13 @@ describe('PR #47 — UI Final Polish, Responsive Layouts, Empty/Loading/Error St
     vi.clearAllMocks();
     setAuthState();
     exchangeOAuthSessionMock.mockImplementation(() => new Promise(() => {}));
-    listCustomersMock.mockResolvedValue({
-      data: [SAMPLE_CUSTOMER],
-      count: 1,
-      error: null,
-    });
+    listCustomersMock.mockImplementation((opts = {}) =>
+      Promise.resolve(
+        opts?.status === 'DELETED'
+          ? { data: [SAMPLE_INACTIVE_CUSTOMER], count: 1, error: null }
+          : { data: [SAMPLE_CUSTOMER], count: 1, error: null }
+      )
+    );
     getCustomersMock.mockResolvedValue({
       data: [SAMPLE_INACTIVE_CUSTOMER],
       error: null,
@@ -321,7 +331,7 @@ describe('PR #47 — UI Final Polish, Responsive Layouts, Empty/Loading/Error St
         expectedLabel: /Loading deleted customers\.\.\./i,
         viewOnly: false,
         setupPending: () =>
-          getCustomersMock.mockImplementation(() => new Promise(() => {})),
+          listCustomersMock.mockImplementation(() => new Promise(() => {})),
         renderPage: () => (
           <MemoryRouter>
             <DeletedCustomersPage />
@@ -408,8 +418,9 @@ describe('PR #47 — UI Final Polish, Responsive Layouts, Empty/Loading/Error St
         setupPending();
         const { container } = render(renderPage());
 
-        const status = screen.getByRole('status');
-        expect(status).toHaveTextContent(expectedLabel);
+        const labelEl = screen.getByText(expectedLabel);
+        const status = labelEl.closest('[role="status"]');
+        expect(status).not.toBeNull();
         expect(status.querySelector('svg')).toBeInTheDocument();
         if (viewOnly) {
           expect(within(container).queryAllByRole('button')).toHaveLength(0);
@@ -439,7 +450,7 @@ describe('PR #47 — UI Final Polish, Responsive Layouts, Empty/Loading/Error St
         name: 'DeletedCustomersPage',
         expectedEmpty: 'No deleted customers found',
         setupEmpty: () =>
-          getCustomersMock.mockResolvedValue({ data: [], error: null }),
+          listCustomersMock.mockResolvedValue({ data: [], count: 0, error: null }),
         renderPage: () => (
           <MemoryRouter>
             <DeletedCustomersPage />
@@ -584,17 +595,19 @@ describe('PR #47 — UI Final Polish, Responsive Layouts, Empty/Loading/Error St
         name: 'DeletedCustomersPage',
         errorMessage: 'Archive fetch failed',
         setupErrorAndRecovery: () => {
-          getCustomersMock
+          listCustomersMock
             .mockResolvedValueOnce({
               data: null,
+              count: 0,
               error: new Error('Archive fetch failed'),
             })
             .mockResolvedValueOnce({
               data: [SAMPLE_INACTIVE_CUSTOMER],
+              count: 1,
               error: null,
             });
         },
-        serviceSpy: () => getCustomersMock,
+        serviceSpy: () => listCustomersMock,
         recoveredText: 'Closed Corp',
         renderPage: () => (
           <MemoryRouter>

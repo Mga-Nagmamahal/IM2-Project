@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { ROUTES } from '../constants/cmsContract';
 import { getCustomerSalesSummary } from '../services/reportsService';
+import { useCanViewAuditStamp } from '../utils/auditStampVisibility';
 import {
   downloadCsv,
   formatCurrency,
@@ -22,9 +23,11 @@ const COLUMNS = [
 
 /**
  * View-only Customer Sales Report displaying per-customer transaction totals,
- * total spend, last sale date, summary KPIs, search, sorting, and CSV export.
+ * total spend, last sale date, audit stamp, summary KPIs, search, sorting,
+ * and CSV export.
  */
 export default function CustomerSalesReportPage() {
+  const canViewAuditStamp = useCanViewAuditStamp();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -261,127 +264,139 @@ export default function CustomerSalesReportPage() {
       {(loading || !error || sortedRows.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {loading ? (
-          <div className="flex min-h-[14rem] items-center justify-center p-8">
-            <LoadingSpinner label="Loading customer sales summary..." />
-          </div>
-        ) : !error && sortedRows.length === 0 ? (
-          <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
-            <p className="text-base font-semibold text-slate-900">
-              No customer sales found
-            </p>
-            <p className="mt-1 max-w-md text-sm text-slate-600">
-              {trimmedSearch
-                ? 'No customer sales records match your current search criteria.'
-                : 'There are currently no customer sales records available to display.'}
-            </p>
-            {trimmedSearch && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Clear search
-              </button>
-            )}
-          </div>
-        ) : sortedRows.length > 0 ? (
-          <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    {COLUMNS.map((col) => {
-                      const isActive = sortBy === col.key;
-                      const indicator = isActive
-                        ? ascending
-                          ? '▲'
-                          : '▼'
-                        : '↕';
+            <div className="flex min-h-[14rem] items-center justify-center p-8">
+              <LoadingSpinner label="Loading customer sales summary..." />
+            </div>
+          ) : !error && sortedRows.length === 0 ? (
+            <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
+              <p className="text-base font-semibold text-slate-900">
+                No customer sales found
+              </p>
+              <p className="mt-1 max-w-md text-sm text-slate-600">
+                {trimmedSearch
+                  ? 'No customer sales records match your current search criteria.'
+                  : 'There are currently no customer sales records available to display.'}
+              </p>
+              {trimmedSearch && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+          ) : sortedRows.length > 0 ? (
+            <>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      {COLUMNS.map((col) => {
+                        const isActive = sortBy === col.key;
+                        const indicator = isActive
+                          ? ascending
+                            ? '▲'
+                            : '▼'
+                          : '↕';
 
-                      return (
-                        <th
-                          key={col.key}
-                          scope="col"
-                          aria-sort={
-                            isActive
-                              ? ascending
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          className={`px-4 py-3 whitespace-nowrap ${
-                            col.align === 'right' ? 'text-right' : 'text-left'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleSort(col.key)}
-                            aria-label={`Sort by ${col.label}`}
-                            className={`inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider transition hover:text-slate-900 ${
-                              isActive ? 'text-slate-900' : 'text-slate-500'
+                        return (
+                          <th
+                            key={col.key}
+                            scope="col"
+                            aria-sort={
+                              isActive
+                                ? ascending
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            className={`px-4 py-3 whitespace-nowrap ${
+                              col.align === 'right' ? 'text-right' : 'text-left'
                             }`}
                           >
-                            <span>{col.label}</span>
-                            <span aria-hidden="true" className="text-[10px]">
-                              {indicator}
-                            </span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSort(col.key)}
+                              aria-label={`Sort by ${col.label}`}
+                              className={`inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider transition hover:text-slate-900 ${
+                                isActive ? 'text-slate-900' : 'text-slate-500'
+                              }`}
+                            >
+                              <span>{col.label}</span>
+                              <span aria-hidden="true" className="text-[10px]">
+                                {indicator}
+                              </span>
+                            </button>
+                          </th>
+                        );
+                      })}
+                      {canViewAuditStamp && (
+                        <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                          Audit Stamp
                         </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {sortedRows.map((row) => (
-                    <tr
-                      key={row.custno}
-                      className="transition hover:bg-slate-50/80"
-                    >
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                        {row.custno ? (
-                          <Link
-                            to={`${ROUTES.CUSTOMERS}/${encodeURIComponent(
-                              row.custno
-                            )}`}
-                            className="underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
-                          >
-                            {row.custno}
-                          </Link>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-medium text-slate-800">
-                        {row.custname || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                        {formatInteger(row.total_transactions)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
-                        {formatCurrency(row.total_spend)}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                        {row.last_sale_date || '—'}
-                      </td>
+                      )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {sortedRows.map((row) => (
+                      <tr
+                        key={row.custno}
+                        className="transition hover:bg-slate-50/80"
+                      >
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                          {row.custno ? (
+                            <Link
+                              to={`${ROUTES.CUSTOMERS}/${encodeURIComponent(
+                                row.custno
+                              )}`}
+                              className="underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
+                            >
+                              {row.custno}
+                            </Link>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-800">
+                          {row.custname || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                          {formatInteger(row.total_transactions)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          {formatCurrency(row.total_spend)}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                          {row.last_sale_date || '—'}
+                        </td>
+                        {canViewAuditStamp && (
+                          <td className="px-4 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
+                            {row.stamp || '—'}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-            <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Showing{' '}
-                <span className="font-medium text-slate-900">
-                  {sortedRows.length}
-                </span>{' '}
-                of{' '}
-                <span className="font-medium text-slate-900">{rows.length}</span>{' '}
-                customers
-              </p>
-            </div>
-          </>
-        ) : null}
+              <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+                <p>
+                  Showing{' '}
+                  <span className="font-medium text-slate-900">
+                    {sortedRows.length}
+                  </span>{' '}
+                  of{' '}
+                  <span className="font-medium text-slate-900">
+                    {rows.length}
+                  </span>{' '}
+                  customers
+                </p>
+              </div>
+            </>
+          ) : null}
         </div>
       )}
     </section>

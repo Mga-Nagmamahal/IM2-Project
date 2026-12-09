@@ -14,6 +14,7 @@ import SalesPage from './pages/SalesPage';
 import ProductCataloguePage from './pages/ProductCataloguePage';
 import DeletedCustomersPage from './pages/DeletedCustomersPage';
 import AdminPage from './pages/AdminPage';
+import AuditLogPage from './pages/AuditLogPage';
 import CustomerSalesReportPage from './pages/CustomerSalesReportPage';
 import TopCustomersReportPage from './pages/TopCustomersReportPage';
 import ProductRevenueReportPage from './pages/ProductRevenueReportPage';
@@ -92,6 +93,24 @@ export default function App({ isAuthenticated } = {}) {
                     redirectTo={ROUTES.CUSTOMERS}
                   >
                     <AdminPage />
+                  </RightGate>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path={ROUTES.AUDIT_LOG}
+              element={
+                <ProtectedRoute
+                  isAuthenticated={isAuthenticated}
+                  requiredRight={RIGHTS.ADM_USER}
+                  redirectTo={ROUTES.LOGIN}
+                  rightRedirectTo={ROUTES.CUSTOMERS}
+                >
+                  <RightGate
+                    rightCode={RIGHTS.ADM_USER}
+                    redirectTo={ROUTES.CUSTOMERS}
+                  >
+                    <AuditLogPage />
                   </RightGate>
                 </ProtectedRoute>
               }

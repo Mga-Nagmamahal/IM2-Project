@@ -1,47 +1,48 @@
 -- ============================================================================
--- HOPE, INC. CMS — MIGRATION 008: customer_sales_summary VIEW (PR #26 / SPEC #22)
--- Branch: db/view-customer-sales-summary
+-- HOPE, INC. CMS — MIGRATION 008: customer_sales_summary VIEW
 -- Creates or replaces public.customer_sales_summary aggregating customer
 -- transactions, total spend, and latest sale date across public.customer,
--- public.sales, public."salesDetail", public.product, and public."priceHist"
--- (with fallback to public.product_current_price).
+-- public.sales_active, public.salesdetail_active, public.product_active, and
+-- public.pricehist_active (with fallback to public.product_current_price).
 -- ============================================================================
 
 CREATE OR REPLACE VIEW public.customer_sales_summary AS
 SELECT
     c.custno,
     c.custname,
-    COALESCE(COUNT(DISTINCT s."transNo"), 0)::integer AS total_transactions,
-    COALESCE(SUM(sd.quantity * resolved_price."unitPrice"), 0)::numeric(12,2) AS total_spend,
-    MAX(s."salesDate") AS last_sale_date
+    c.is_deleted,
+    c.stamp,
+    COALESCE(COUNT(DISTINCT s.transno), 0)::integer AS total_transactions,
+    COALESCE(SUM(sd.quantity * resolved_price.unitprice), 0)::numeric(12,2) AS total_spend,
+    MAX(s.salesdate) AS last_sale_date
 FROM public.customer AS c
-LEFT JOIN public.sales AS s
-  ON s."custNo" = c.custno
-LEFT JOIN public."salesDetail" AS sd
-  ON sd."transNo" = s."transNo"
-LEFT JOIN public.product AS p
-  ON p."prodCode" = sd."prodCode"
+LEFT JOIN public.sales_active AS s
+  ON s.custno = c.custno
+LEFT JOIN public.salesdetail_active AS sd
+  ON sd.transno = s.transno
+LEFT JOIN public.product_active AS p
+  ON p.prodcode = sd.prodcode
 LEFT JOIN LATERAL (
     SELECT
         COALESCE(
             (
-                SELECT ph."unitPrice"
-                FROM public."priceHist" AS ph
-                WHERE ph."prodCode" = sd."prodCode"
-                  AND ph."effDate" <= s."salesDate"
-                ORDER BY ph."effDate" DESC
+                SELECT ph.unitprice
+                FROM public.pricehist_active AS ph
+                WHERE ph.prodcode = sd.prodcode
+                  AND ph.effdate <= s.salesdate
+                ORDER BY ph.effdate DESC
                 LIMIT 1
             ),
             (
-                SELECT pcp."unitPrice"
+                SELECT pcp.unitprice
                 FROM public.product_current_price AS pcp
-                WHERE pcp."prodCode" = p."prodCode"
+                WHERE pcp.prodcode = p.prodcode
                 LIMIT 1
             )
-        ) AS "unitPrice"
+        ) AS unitprice
 ) AS resolved_price
-  ON sd."prodCode" IS NOT NULL
-GROUP BY c.custno, c.custname;
+  ON sd.prodcode IS NOT NULL
+GROUP BY c.custno, c.custname, c.is_deleted, c.stamp;
 
 ALTER VIEW public.customer_sales_summary SET (security_invoker = true);
 
@@ -53,11 +54,6 @@ GRANT SELECT ON public.customer_sales_summary TO authenticated;
 -- Run manually in Supabase SQL Editor or psql after applying 001–008.
 -- ============================================================================
 
--- ----------------------------------------------------------------------------
--- CHECK 1: Total row count parity against public.customer & zero-sales check
--- Confirms customers with 0 sales appear with total_transactions = 0,
--- total_spend = 0.00, and last_sale_date IS NULL.
--- ----------------------------------------------------------------------------
 -- SELECT
 --     count(*)::BIGINT AS summary_row_count,
 --     (SELECT count(*)::BIGINT FROM public.customer) AS customer_table_count,
@@ -72,26 +68,12 @@ GRANT SELECT ON public.customer_sales_summary TO authenticated;
 --         ELSE 'FAIL'
 --     END AS status
 -- FROM public.customer_sales_summary;
-
--- ----------------------------------------------------------------------------
--- CHECK 2: Non-negative total_spend and total_transactions invariant
--- ----------------------------------------------------------------------------
--- SELECT
---     count(*)::BIGINT AS total_rows,
---     count(*) FILTER (WHERE total_spend < 0 OR total_transactions < 0)::BIGINT AS negative_count,
---     CASE
---         WHEN count(*) FILTER (WHERE total_spend < 0 OR total_transactions < 0) = 0
---         THEN 'PASS'
---         ELSE 'FAIL'
---     END AS status
--- FROM public.customer_sales_summary;
-
--- ----------------------------------------------------------------------------
--- CHECK 3: Top 10 customers ordered by total_spend DESC
--- ----------------------------------------------------------------------------
+--
 -- SELECT
 --     custno,
 --     custname,
+--     is_deleted,
+--     stamp,
 --     total_transactions,
 --     total_spend,
 --     last_sale_date

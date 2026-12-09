@@ -3,19 +3,20 @@ import path from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { RECORD_STATUS, USER_TYPES } from '../constants/cmsContract';
 
-const { getCustomersMock, recoverCustomerMock, useAuthMock } = vi.hoisted(
+const { listCustomersMock, restoreCustomerMock, useAuthMock } = vi.hoisted(
   () => ({
-    getCustomersMock: vi.fn(),
-    recoverCustomerMock: vi.fn(),
+    listCustomersMock: vi.fn(),
+    restoreCustomerMock: vi.fn(),
     useAuthMock: vi.fn(),
   })
 );
 
 vi.mock('../services/customerService', () => ({
-  getCustomers: getCustomersMock,
-  recoverCustomer: recoverCustomerMock,
+  listCustomers: listCustomersMock,
+  restoreCustomer: restoreCustomerMock,
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -30,7 +31,7 @@ const MIXED_CUSTOMERS = [
     custname: 'Active Alpha Corp',
     address: '100 Active Blvd',
     payterm: '30D',
-    record_status: RECORD_STATUS.ACTIVE,
+    is_deleted: false,
     stamp: 'ADD admin_hope 2026-01-01 09:00 AM',
   },
   {
@@ -38,7 +39,7 @@ const MIXED_CUSTOMERS = [
     custname: 'Inactive Beta Co',
     address: '202 Rizal Ave, Manila',
     payterm: 'COD',
-    record_status: RECORD_STATUS.INACTIVE,
+    is_deleted: true,
     stamp: 'DELETE admin_hope 2026-04-10 02:15 PM',
   },
   {
@@ -46,7 +47,7 @@ const MIXED_CUSTOMERS = [
     custname: 'Archived Gamma Ltd',
     address: '305 Ayala Ave, Makati',
     payterm: '45D',
-    record_status: RECORD_STATUS.INACTIVE,
+    is_deleted: true,
     stamp: 'DELETE super_hope 2026-04-11 10:30 AM',
   },
 ];
@@ -64,16 +65,16 @@ describe('PR #33 DeletedCustomersPage UI', () => {
       },
       user: { id: 'admin-1', email: 'admin@hope.com' },
     });
-    getCustomersMock.mockResolvedValue({
+    listCustomersMock.mockResolvedValue({
       data: MIXED_CUSTOMERS,
       count: MIXED_CUSTOMERS.length,
       error: null,
     });
-    recoverCustomerMock.mockResolvedValue({
+    restoreCustomerMock.mockResolvedValue({
       data: {
         ...MIXED_CUSTOMERS[1],
-        record_status: RECORD_STATUS.ACTIVE,
-        stamp: 'RECOVER admin_hope 2026-04-12 08:00 AM',
+        is_deleted: false,
+        stamp: 'RESTORE admin_hope 2026-04-12 08:00 AM',
       },
       count: 1,
       error: null,
@@ -95,16 +96,20 @@ describe('PR #33 DeletedCustomersPage UI', () => {
     });
   });
 
-  it('renders only INACTIVE customers (never ACTIVE) and displays the Audit Stamp column', async () => {
+  it('renders only is_deleted = true customers and displays the Audit Stamp column', async () => {
     let resolveFetch;
-    getCustomersMock.mockImplementationOnce(
+    listCustomersMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveFetch = resolve;
         })
     );
 
-    render(<DeletedCustomersPage />);
+    render(
+      <MemoryRouter>
+        <DeletedCustomersPage />
+      </MemoryRouter>
+    );
 
     expect(
       screen.getByRole('heading', { name: /^Deleted Customers$/i })
@@ -120,16 +125,17 @@ describe('PR #33 DeletedCustomersPage UI', () => {
     });
 
     expect(await screen.findByText('C0002')).toBeInTheDocument();
-    expect(getCustomersMock).toHaveBeenCalledWith({
-      status: RECORD_STATUS.INACTIVE,
+    expect(listCustomersMock).toHaveBeenCalledWith({
+      status: 'DELETED',
+      page: 1,
       pageSize: 100,
+      sortBy: 'custno',
+      ascending: true,
     });
 
-    // ACTIVE customer must never be rendered
     expect(screen.queryByText('C0001')).not.toBeInTheDocument();
     expect(screen.queryByText('Active Alpha Corp')).not.toBeInTheDocument();
 
-    // INACTIVE customers and Audit Stamp column must be visible
     expect(
       screen.getByRole('columnheader', { name: /Audit Stamp/i })
     ).toBeInTheDocument();
@@ -147,34 +153,34 @@ describe('PR #33 DeletedCustomersPage UI', () => {
     ).toBeInTheDocument();
 
     expect(
-      screen.getAllByRole('button', { name: /^Recover$/i })
+      screen.getAllByRole('button', { name: /^Restore$/i })
     ).toHaveLength(2);
   });
 
-  it('filters inactive customers by custno or custname and shows empty state when none match', async () => {
+  it('filters deleted customers by custno or custname and shows empty state when none match', async () => {
     const user = userEvent.setup();
-    render(<DeletedCustomersPage />);
+    render(
+      <MemoryRouter>
+        <DeletedCustomersPage />
+      </MemoryRouter>
+    );
 
     expect(await screen.findByText('Inactive Beta Co')).toBeInTheDocument();
 
     const searchInput = screen.getByLabelText('Search deleted customers');
 
-    // Filter by custno (case-insensitive)
     await user.type(searchInput, 'c0003');
     expect(screen.getByText('Archived Gamma Ltd')).toBeInTheDocument();
     expect(screen.queryByText('Inactive Beta Co')).not.toBeInTheDocument();
 
-    // Clear restores all inactive rows
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.getByText('Inactive Beta Co')).toBeInTheDocument();
     expect(screen.getByText('Archived Gamma Ltd')).toBeInTheDocument();
 
-    // Filter by custname (case-insensitive)
     await user.type(searchInput, 'beta');
     expect(screen.getByText('Inactive Beta Co')).toBeInTheDocument();
     expect(screen.queryByText('Archived Gamma Ltd')).not.toBeInTheDocument();
 
-    // Empty state on non-matching query
     await user.clear(searchInput);
     await user.type(searchInput, 'NO_SUCH_CUSTOMER');
     expect(screen.getByText('No deleted customers found')).toBeInTheDocument();
@@ -183,42 +189,46 @@ describe('PR #33 DeletedCustomersPage UI', () => {
     expect(screen.getByText('Inactive Beta Co')).toBeInTheDocument();
   });
 
-  it('invokes recoverCustomer on Recover click, removes restored row, shows toast, and shows empty state when last row is recovered', async () => {
+  it('invokes restoreCustomer on Restore click, removes restored row, shows toast, and shows empty state when last row is restored', async () => {
     const user = userEvent.setup();
-    let resolveRecover;
-    recoverCustomerMock.mockImplementationOnce(
+    let resolveRestore;
+    restoreCustomerMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          resolveRecover = resolve;
+          resolveRestore = resolve;
         })
     );
 
-    render(<DeletedCustomersPage />);
+    render(
+      <MemoryRouter>
+        <DeletedCustomersPage />
+      </MemoryRouter>
+    );
 
     expect(await screen.findByText('Inactive Beta Co')).toBeInTheDocument();
 
     const betaRow = screen.getByText('C0002').closest('tr');
-    const recoverBtn = within(betaRow).getByRole('button', {
-      name: /^Recover$/i,
+    const restoreBtn = within(betaRow).getByRole('button', {
+      name: /^Restore$/i,
     });
 
-    await user.click(recoverBtn);
+    await user.click(restoreBtn);
 
-    expect(recoverCustomerMock).toHaveBeenCalledWith('C0002', 'admin_hope');
+    expect(restoreCustomerMock).toHaveBeenCalledWith('C0002', 'admin_hope');
     expect(
-      within(betaRow).getByRole('button', { name: /Recovering\.\.\./i })
+      within(betaRow).getByRole('button', { name: /Restoring\.\.\./i })
     ).toBeDisabled();
 
     const gammaRow = screen.getByText('C0003').closest('tr');
     expect(
-      within(gammaRow).getByRole('button', { name: /^Recover$/i })
+      within(gammaRow).getByRole('button', { name: /^Restore$/i })
     ).toBeDisabled();
 
-    resolveRecover({
+    resolveRestore({
       data: {
         ...MIXED_CUSTOMERS[1],
-        record_status: RECORD_STATUS.ACTIVE,
-        stamp: 'RECOVER admin_hope 2026-04-12 08:00 AM',
+        is_deleted: false,
+        stamp: 'RESTORE admin_hope 2026-04-12 08:00 AM',
       },
       count: 1,
       error: null,
@@ -232,23 +242,22 @@ describe('PR #33 DeletedCustomersPage UI', () => {
 
     const toast = screen.getByRole('status');
     expect(toast).toHaveTextContent(/Inactive Beta Co \(C0002\)/i);
-    expect(toast).toHaveTextContent(/ACTIVE/i);
+    expect(toast).toHaveTextContent(/restored/i);
 
     await user.click(within(toast).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
-    // Recover remaining inactive customer to trigger empty state
-    recoverCustomerMock.mockResolvedValueOnce({
+    restoreCustomerMock.mockResolvedValueOnce({
       data: {
         ...MIXED_CUSTOMERS[2],
-        record_status: RECORD_STATUS.ACTIVE,
+        is_deleted: false,
       },
       count: 1,
       error: null,
     });
     await user.click(
       within(screen.getByText('C0003').closest('tr')).getByRole('button', {
-        name: /^Recover$/i,
+        name: /^Restore$/i,
       })
     );
 
@@ -257,20 +266,24 @@ describe('PR #33 DeletedCustomersPage UI', () => {
     ).toBeInTheDocument();
   });
 
-  it('displays error alerts on fetch failure (with Retry) and recovery failure (keeping row in list)', async () => {
+  it('displays error alerts on fetch failure (with Retry) and restore failure (keeping row in list)', async () => {
     const user = userEvent.setup();
-    getCustomersMock.mockResolvedValueOnce({
+    listCustomersMock.mockResolvedValueOnce({
       data: null,
       count: 0,
       error: new Error('Unable to load deleted customers'),
     });
 
-    render(<DeletedCustomersPage />);
+    render(
+      <MemoryRouter>
+        <DeletedCustomersPage />
+      </MemoryRouter>
+    );
 
     const fetchAlert = await screen.findByRole('alert');
     expect(fetchAlert).toHaveTextContent('Unable to load deleted customers');
 
-    getCustomersMock.mockResolvedValueOnce({
+    listCustomersMock.mockResolvedValueOnce({
       data: MIXED_CUSTOMERS,
       count: MIXED_CUSTOMERS.length,
       error: null,
@@ -278,19 +291,19 @@ describe('PR #33 DeletedCustomersPage UI', () => {
     await user.click(within(fetchAlert).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('C0002')).toBeInTheDocument();
 
-    recoverCustomerMock.mockResolvedValueOnce({
+    restoreCustomerMock.mockResolvedValueOnce({
       data: null,
       count: 0,
-      error: new Error('RLS policy rejected recovery'),
+      error: new Error('RLS policy rejected restore'),
     });
 
     const betaRow = screen.getByText('C0002').closest('tr');
     await user.click(
-      within(betaRow).getByRole('button', { name: /^Recover$/i })
+      within(betaRow).getByRole('button', { name: /^Restore$/i })
     );
 
-    const recoverAlert = await screen.findByRole('alert');
-    expect(recoverAlert).toHaveTextContent('RLS policy rejected recovery');
+    const restoreAlert = await screen.findByRole('alert');
+    expect(restoreAlert).toHaveTextContent('RLS policy rejected restore');
     expect(screen.getByText('C0002')).toBeInTheDocument();
   });
 });

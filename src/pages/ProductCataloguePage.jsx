@@ -1,34 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
-import PriceHistoryModal from '../components/PriceHistoryModal';
+import PriceHistoryModal, {
+  usePricePermissions,
+} from '../components/PriceHistoryModal';
 import { getProducts } from '../services/productService';
-
-function formatCurrency(value) {
-  if (value === null || value === undefined || value === '') {
-    return '—';
-  }
-  const num = Number(value);
-  if (!Number.isFinite(num)) {
-    return '—';
-  }
-  return `PHP ${num.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
+import { useCanViewAuditStamp } from '../utils/auditStampVisibility';
+import { formatCurrency } from '../utils/reportExport';
 
 /**
- * View-only Product Catalogue page displaying product codes, descriptions,
- * units, latest effective unit prices, search filtering, and a read-only
- * PriceHistoryModal drilldown.
+ * Product Catalogue page displaying product codes, descriptions, units,
+ * latest effective unit prices, audit stamps, search filtering, and a
+ * PriceHistoryModal drilldown supporting pricehist add/edit mutations
+ * for SUPERADMIN or users with explicit Products write rights.
  */
 export default function ProductCataloguePage() {
+  const { canAddPrices, canEditPrices } = usePricePermissions();
+  const canManagePrices = canAddPrices || canEditPrices;
+  const canViewAuditStamp = useCanViewAuditStamp();
+
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
-  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedProdcode, setSelectedProdcode] = useState(null);
 
   const requestIdRef = useRef(0);
 
@@ -81,13 +76,24 @@ export default function ProductCataloguePage() {
       return products;
     }
     return products.filter((product) => {
-      const code = String(product?.prodCode || '').toLowerCase();
+      const code = String(product?.prodcode || '').toLowerCase();
       const description = String(product?.description || '').toLowerCase();
       return (
         code.includes(trimmedSearch) || description.includes(trimmedSearch)
       );
     });
   }, [products, trimmedSearch]);
+
+  const selectedProduct = useMemo(() => {
+    if (!selectedProdcode) {
+      return null;
+    }
+    return (
+      products.find((item) => item.prodcode === selectedProdcode) ?? {
+        prodcode: selectedProdcode,
+      }
+    );
+  }, [products, selectedProdcode]);
 
   const handleClearSearch = useCallback(() => {
     setSearchInput('');
@@ -97,8 +103,12 @@ export default function ProductCataloguePage() {
     setReloadToken((prev) => prev + 1);
   }, []);
 
+  const handlePriceUpdated = useCallback(() => {
+    setReloadToken((prev) => prev + 1);
+  }, []);
+
   const handleCloseModal = useCallback(() => {
-    setSelectedProduct(null);
+    setSelectedProdcode(null);
   }, []);
 
   return (
@@ -109,13 +119,20 @@ export default function ProductCataloguePage() {
             Product Catalogue
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Browse read-only HOPE, Inc. products, latest unit prices, and
-            historical pricing.
+            {canManagePrices
+              ? 'Browse HOPE, Inc. products, inspect latest unit prices, and manage historical pricing entries.'
+              : 'Browse HOPE, Inc. products, inspect latest unit prices, and view historical pricing entries.'}
           </p>
         </div>
 
-        <span className="inline-flex w-fit items-center rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-          View-Only
+        <span
+          className={`inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold ${
+            canManagePrices
+              ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+              : 'border-slate-200 bg-slate-100 text-slate-600'
+          }`}
+        >
+          {canManagePrices ? 'Price Management' : 'View-Only'}
         </span>
       </div>
 
@@ -163,9 +180,8 @@ export default function ProductCataloguePage() {
         </div>
       )}
 
-      {(loading || !error || filteredProducts.length > 0) && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          {loading ? (
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        {loading ? (
           <div className="flex min-h-[14rem] items-center justify-center p-8">
             <LoadingSpinner label="Loading products..." />
           </div>
@@ -213,6 +229,11 @@ export default function ProductCataloguePage() {
                     <th scope="col" className="px-4 py-3 whitespace-nowrap">
                       Effective Date
                     </th>
+                    {canViewAuditStamp && (
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Audit Stamp
+                      </th>
+                    )}
                     <th
                       scope="col"
                       className="px-4 py-3 text-right whitespace-nowrap"
@@ -224,18 +245,18 @@ export default function ProductCataloguePage() {
                 <tbody className="divide-y divide-slate-200 bg-white">
                   {filteredProducts.map((product) => {
                     const currentPrice =
-                      product.unitPrice ?? product.current_unit_price ?? null;
+                      product.unitprice ?? product.current_unit_price ?? null;
                     const effDate =
-                      product.effDate ?? product.current_eff_date ?? null;
+                      product.effdate ?? product.current_eff_date ?? null;
 
                     return (
                       <tr
-                        key={product.prodCode}
-                        onClick={() => setSelectedProduct(product)}
+                        key={product.prodcode}
+                        onClick={() => setSelectedProdcode(product.prodcode)}
                         className="cursor-pointer transition hover:bg-slate-50/80"
                       >
                         <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                          {product.prodCode}
+                          {product.prodcode}
                         </td>
                         <td className="px-4 py-3 text-slate-800">
                           {product.description || '—'}
@@ -249,14 +270,19 @@ export default function ProductCataloguePage() {
                         <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
                           {effDate || '—'}
                         </td>
+                        {canViewAuditStamp && (
+                          <td className="px-4 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
+                            {product.stamp || '—'}
+                          </td>
+                        )}
                         <td className="px-4 py-3 text-right whitespace-nowrap">
                           <button
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation();
-                              setSelectedProduct(product);
+                              setSelectedProdcode(product.prodcode);
                             }}
-                            aria-label={`Price History for ${product.prodCode}`}
+                            aria-label={`Price History for ${product.prodcode}`}
                             className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
                           >
                             Price History
@@ -284,14 +310,14 @@ export default function ProductCataloguePage() {
             </div>
           </>
         ) : null}
-        </div>
-      )}
+      </div>
 
       <PriceHistoryModal
-        isOpen={Boolean(selectedProduct)}
-        prodCode={selectedProduct?.prodCode ?? null}
+        isOpen={Boolean(selectedProdcode)}
+        prodcode={selectedProdcode}
         product={selectedProduct}
         onClose={handleCloseModal}
+        onPriceUpdated={handlePriceUpdated}
       />
     </section>
   );

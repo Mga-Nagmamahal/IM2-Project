@@ -39,6 +39,11 @@ vi.mock('../context/AuthContext', () => ({
   useAuth: useAuthMock,
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  listAuditLogs: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+  getRecordAuditHistory: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+}));
+
 import AdminPage from '../pages/AdminPage.jsx';
 
 const SUPERADMIN_USER = {
@@ -213,7 +218,7 @@ describe('PR #43 AdminPage and UserRightsModal UI', () => {
     expect(
       screen.getByRole('heading', { name: /^Admin$/i })
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(/Loading users\.\.\./i);
+    expect(screen.getByText(/Loading users\.\.\./i)).toBeInTheDocument();
 
     resolveFetch({ data: ALL_USERS, error: null });
 
@@ -487,6 +492,7 @@ describe('PR #43 AdminPage and UserRightsModal UI', () => {
   });
 
   it('strictly protects SUPERADMIN rows from modification by an ADMIN actor', async () => {
+    const user = userEvent.setup();
     render(<AdminPage />);
 
     expect(await screen.findByText('jcesperanza')).toBeInTheDocument();
@@ -501,16 +507,25 @@ describe('PR #43 AdminPage and UserRightsModal UI', () => {
       'SUPERADMIN accounts cannot be modified'
     );
 
-    expect(
-      within(superadminRow).queryByRole('button', { name: /Manage Rights/i })
-    ).not.toBeInTheDocument();
-    expect(
-      within(superadminRow).queryByRole('button', { name: /Activate/i })
-    ).not.toBeInTheDocument();
-    expect(
-      within(superadminRow).queryByRole('button', { name: /Deactivate/i })
-    ).not.toBeInTheDocument();
-    expect(within(superadminRow).queryAllByRole('button')).toHaveLength(0);
+    const manageRightsBtn = within(superadminRow).getByRole('button', {
+      name: /Manage Rights/i,
+    });
+    const statusBtn = within(superadminRow).getByRole('button', {
+      name: /Deactivate|Activate/i,
+    });
+    expect(manageRightsBtn).toBeDisabled();
+    expect(manageRightsBtn).toHaveAttribute(
+      'title',
+      'SUPERADMIN accounts cannot be modified'
+    );
+    expect(statusBtn).toBeDisabled();
+    expect(statusBtn).toHaveAttribute(
+      'title',
+      'SUPERADMIN accounts cannot be modified'
+    );
+
+    await user.click(manageRightsBtn);
+    await user.click(statusBtn);
 
     expect(activateUserMock).not.toHaveBeenCalled();
     expect(deactivateUserMock).not.toHaveBeenCalled();

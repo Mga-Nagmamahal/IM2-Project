@@ -17,6 +17,7 @@ const {
   updateCustomerMock,
   softDeleteCustomerMock,
   restoreCustomerMock,
+  getRecordAuditHistoryMock,
 } = vi.hoisted(() => ({
   useAuthMock: vi.fn(),
   listCustomersMock: vi.fn(),
@@ -25,6 +26,7 @@ const {
   updateCustomerMock: vi.fn(),
   softDeleteCustomerMock: vi.fn(),
   restoreCustomerMock: vi.fn(),
+  getRecordAuditHistoryMock: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -40,6 +42,10 @@ vi.mock('../services/customerService', () => ({
   restoreCustomer: restoreCustomerMock,
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  getRecordAuditHistory: getRecordAuditHistoryMock,
+}));
+
 import CustomerFormModal from '../components/customers/CustomerFormModal.jsx';
 import CustomerListPage from '../pages/CustomerListPage.jsx';
 import CustomerDetailPage from '../pages/CustomerDetailPage.jsx';
@@ -49,25 +55,25 @@ const ACTIVE_CUSTOMER = {
   custname: 'Acme Trading',
   address: '123 Rizal Ave, Manila',
   payterm: '30D',
-  record_status: RECORD_STATUS.ACTIVE,
+  is_deleted: false,
   stamp: 'ADD jdoe_admin 2026-12-01 09:00 AM',
 };
 
-const PAYTERMS_ALIAS_CUSTOMER = {
+const SECOND_CUSTOMER = {
   custno: 'C0002',
   custname: 'Beacon Supply',
   address: '456 Ayala Blvd, Makati',
-  payterms: 'COD',
-  record_status: RECORD_STATUS.ACTIVE,
+  payterm: 'COD',
+  is_deleted: false,
   stamp: 'EDIT jdoe_admin 2026-12-02 02:15 PM',
 };
 
-const INACTIVE_CUSTOMER = {
+const DELETED_CUSTOMER = {
   custno: 'C0099',
   custname: 'Closed Corp',
   address: '789 Taft Ave, Pasay',
   payterm: '45D',
-  record_status: RECORD_STATUS.INACTIVE,
+  is_deleted: true,
   stamp: 'DELETE jdoe_admin 2026-12-03 04:30 PM',
 };
 
@@ -129,13 +135,18 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
       ],
     });
     listCustomersMock.mockResolvedValue({
-      data: [ACTIVE_CUSTOMER, PAYTERMS_ALIAS_CUSTOMER],
+      data: [ACTIVE_CUSTOMER, SECOND_CUSTOMER],
       count: 2,
       error: null,
     });
     getCustomerByIdMock.mockResolvedValue({
       data: ACTIVE_CUSTOMER,
       count: 1,
+      error: null,
+    });
+    getRecordAuditHistoryMock.mockResolvedValue({
+      data: [],
+      count: 0,
       error: null,
     });
   });
@@ -176,12 +187,12 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
       custname: 'Delta Ventures',
       address: '101 Shaw Blvd, Mandaluyong',
       payterm: '45D',
-      record_status: RECORD_STATUS.ACTIVE,
+      is_deleted: false,
       stamp: 'ADD jdoe_admin 2026-12-06 10:00 AM',
     };
 
     listCustomersMock.mockResolvedValueOnce({
-      data: [ACTIVE_CUSTOMER, PAYTERMS_ALIAS_CUSTOMER, createdRecord],
+      data: [ACTIVE_CUSTOMER, SECOND_CUSTOMER, createdRecord],
       count: 3,
       error: null,
     });
@@ -217,10 +228,10 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     expect(listCustomersMock).toHaveBeenCalledTimes(2);
   });
 
-  it('submits Edit Customer modal from CustomerListPage with read-only custno, payterms prefill, and auto-refresh', async () => {
+  it('submits Edit Customer modal from CustomerListPage with read-only custno, payterm prefill, and auto-refresh', async () => {
     const user = userEvent.setup();
     const updatedCustomer = {
-      ...PAYTERMS_ALIAS_CUSTOMER,
+      ...SECOND_CUSTOMER,
       custname: 'Beacon Supply Corp',
       address: '888 Paseo de Roxas',
       payterm: '45D',
@@ -353,13 +364,12 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     expect(getCustomerByIdMock).toHaveBeenCalledTimes(2);
   });
 
-  it('confirms Soft Delete on CustomerListPage, supports Cancel, handles loading and errors, and refreshes list', async () => {
+  it('confirms Soft Delete on CustomerListPage, handles trg_check_children errors clearly, and refreshes list', async () => {
     const user = userEvent.setup();
 
     renderListPage();
     await screen.findByText('Acme Trading');
 
-    // Cancel closes dialog without calling softDeleteCustomer
     await user.click(
       screen.getByRole('button', { name: 'Delete Acme Trading' })
     );
@@ -373,11 +383,13 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(softDeleteCustomerMock).not.toHaveBeenCalled();
 
-    // Error keeps dialog open with inline alert
+    // trg_check_children() error keeps dialog open with clear active-children alert
     softDeleteCustomerMock.mockResolvedValueOnce({
       data: null,
       count: 0,
-      error: new Error('Permission denied by RLS'),
+      error: new Error(
+        'Cannot delete customer record because 2 active related record(s) still exist. Remove or soft-delete related child records first.'
+      ),
     });
     await user.click(
       screen.getByRole('button', { name: 'Delete Acme Trading' })
@@ -387,9 +399,11 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
       within(dialog).getByRole('button', { name: 'Confirm Delete' })
     );
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Permission denied by RLS'
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Cannot Delete Customer — Active Related Records'
     );
+    expect(alert).toHaveTextContent('2 active related record(s)');
 
     // Confirming with pending promise shows loading state then closes & refreshes
     let resolveDelete;
@@ -400,7 +414,7 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
         })
     );
     listCustomersMock.mockResolvedValueOnce({
-      data: [PAYTERMS_ALIAS_CUSTOMER],
+      data: [SECOND_CUSTOMER],
       count: 1,
       error: null,
     });
@@ -418,7 +432,7 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     );
 
     resolveDelete({
-      data: { ...ACTIVE_CUSTOMER, record_status: RECORD_STATUS.INACTIVE },
+      data: { ...ACTIVE_CUSTOMER, is_deleted: true },
       count: 1,
       error: null,
     });
@@ -433,19 +447,18 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     const user = userEvent.setup();
     const deactivatedCustomer = {
       ...ACTIVE_CUSTOMER,
-      record_status: RECORD_STATUS.INACTIVE,
+      is_deleted: true,
       stamp: 'DELETE jdoe_admin 2026-12-06 11:00 AM',
     };
     const restoredCustomer = {
       ...deactivatedCustomer,
-      record_status: RECORD_STATUS.ACTIVE,
-      stamp: 'RECOVER jdoe_admin 2026-12-06 11:05 AM',
+      is_deleted: false,
+      stamp: 'RESTORE jdoe_admin 2026-12-06 11:05 AM',
     };
 
     renderDetailPage('C0001');
     await screen.findByRole('heading', { name: 'Acme Trading' });
 
-    // Soft Delete flow
     softDeleteCustomerMock.mockResolvedValueOnce({
       data: deactivatedCustomer,
       count: 1,
@@ -473,7 +486,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
       await screen.findByRole('button', { name: 'Restore Acme Trading' })
     ).toBeInTheDocument();
 
-    // Restore flow (first test inline error, then success)
     restoreCustomerMock.mockResolvedValueOnce({
       data: null,
       count: 0,
@@ -519,22 +531,22 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     expect(getCustomerByIdMock).toHaveBeenCalledTimes(3);
   });
 
-  it('confirms Restore on CustomerListPage Inactive tab and refreshes list', async () => {
+  it('confirms Restore on CustomerListPage Deleted tab and refreshes list', async () => {
     const user = userEvent.setup();
 
     renderListPage();
     await screen.findByText('Acme Trading');
 
     listCustomersMock.mockResolvedValueOnce({
-      data: [INACTIVE_CUSTOMER],
+      data: [DELETED_CUSTOMER],
       count: 1,
       error: null,
     });
-    await user.click(screen.getByRole('tab', { name: 'Inactive' }));
+    await user.click(screen.getByRole('tab', { name: 'Deleted' }));
     await screen.findByText('Closed Corp');
 
     restoreCustomerMock.mockResolvedValueOnce({
-      data: { ...INACTIVE_CUSTOMER, record_status: RECORD_STATUS.ACTIVE },
+      data: { ...DELETED_CUSTOMER, is_deleted: false },
       count: 1,
       error: null,
     });
@@ -573,7 +585,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
       />
     );
 
-    // Required validation
     await user.click(screen.getByRole('button', { name: 'Create Customer' }));
     expect(
       screen.getByText('Customer number (custno) is required.')
@@ -583,7 +594,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).toBeInTheDocument();
     expect(createCustomerMock).not.toHaveBeenCalled();
 
-    // Max-length validation
     await user.type(screen.getByLabelText('Customer No'), 'C12345');
     await user.type(
       screen.getByLabelText('Customer Name'),
@@ -603,7 +613,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).toBeInTheDocument();
     expect(createCustomerMock).not.toHaveBeenCalled();
 
-    // Service error stays open and renders alert
     await user.clear(screen.getByLabelText('Customer No'));
     await user.type(screen.getByLabelText('Customer No'), 'C0101');
     await user.clear(screen.getByLabelText('Customer Name'));
@@ -629,7 +638,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
   it('enforces strict RBAC gating across list and detail modal actions', async () => {
     const user = userEvent.setup();
 
-    // 1. View-only USER sees zero mutation buttons
     setAuthState({
       userType: USER_TYPES.USER,
       allowedRights: [RIGHTS.CUST_VIEW],
@@ -663,7 +671,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).not.toBeInTheDocument();
     detailViewOnly.unmount();
 
-    // 2. CUST_ADD-only user can open Create modal, sees no Edit/Delete
     setAuthState({
       userType: USER_TYPES.USER,
       allowedRights: [RIGHTS.CUST_VIEW, RIGHTS.CUST_ADD],
@@ -684,7 +691,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).not.toBeInTheDocument();
     addOnly.unmount();
 
-    // 3. CUST_EDIT-only user can open Edit modal, sees no Add/Delete
     setAuthState({
       userType: USER_TYPES.USER,
       allowedRights: [RIGHTS.CUST_VIEW, RIGHTS.CUST_EDIT],
@@ -704,7 +710,6 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).not.toBeInTheDocument();
     editOnly.unmount();
 
-    // 4. CUST_DEL-only user can open Soft Delete dialog, sees no Add/Edit
     setAuthState({
       userType: USER_TYPES.USER,
       allowedRights: [RIGHTS.CUST_VIEW, RIGHTS.CUST_DEL],
@@ -724,13 +729,12 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).not.toBeInTheDocument();
     delOnly.unmount();
 
-    // 5. ADMIN with ADM_USER can open Restore dialog on INACTIVE customer
     setAuthState({
       userType: USER_TYPES.ADMIN,
       allowedRights: [RIGHTS.CUST_VIEW, RIGHTS.ADM_USER],
     });
     getCustomerByIdMock.mockResolvedValueOnce({
-      data: INACTIVE_CUSTOMER,
+      data: DELETED_CUSTOMER,
       count: 1,
       error: null,
     });
@@ -746,14 +750,13 @@ describe('PR #22 Customer CRUD Modals & Soft-Delete / Restore', () => {
     ).toBeInTheDocument();
     adminRestore.unmount();
 
-    // 6. SUPERADMIN bypasses right checks for Add, Edit, Delete, Restore
     setAuthState({
       userType: USER_TYPES.SUPERADMIN,
       isSuperAdmin: true,
       allowedRights: [],
     });
     listCustomersMock.mockResolvedValueOnce({
-      data: [ACTIVE_CUSTOMER, INACTIVE_CUSTOMER],
+      data: [ACTIVE_CUSTOMER, DELETED_CUSTOMER],
       count: 2,
       error: null,
     });

@@ -49,6 +49,10 @@ vi.mock('../services/salesService', () => ({
   getSalesDetail: vi.fn(),
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  getRecordAuditHistory: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+}));
+
 import { UserRightsContext } from '../context/UserRightsContext.jsx';
 import CustomerListPage from '../pages/CustomerListPage.jsx';
 import CustomerDetailPage from '../pages/CustomerDetailPage.jsx';
@@ -58,7 +62,7 @@ const ACTIVE_CUSTOMER = {
   custname: 'Acme Trading',
   address: '123 Rizal Ave, Manila',
   payterm: '30D',
-  record_status: RECORD_STATUS.ACTIVE,
+  is_deleted: false,
   stamp: 'ADD admin 2026-12-01 09:00 AM',
 };
 
@@ -67,7 +71,7 @@ const INACTIVE_CUSTOMER = {
   custname: 'Closed Corp',
   address: '789 Taft Ave, Pasay',
   payterm: '45D',
-  record_status: RECORD_STATUS.INACTIVE,
+  is_deleted: true,
   stamp: 'DELETE admin 2026-12-03 04:30 PM',
 };
 

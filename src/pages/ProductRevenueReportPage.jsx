@@ -16,7 +16,7 @@ const NUMERIC_COLUMNS = new Set([
 ]);
 
 const COLUMNS = [
-  { key: 'prodCode', label: 'Product Code', align: 'left' },
+  { key: 'prodcode', label: 'Product Code', align: 'left' },
   { key: 'description', label: 'Description', align: 'left' },
   { key: 'unit', label: 'Unit', align: 'left' },
   { key: 'current_unit_price', label: 'Current Unit Price', align: 'right' },
@@ -89,7 +89,7 @@ export default function ProductRevenueReportPage() {
       return rows;
     }
     return rows.filter((row) => {
-      const code = String(row?.prodCode || '').toLowerCase();
+      const code = String(row?.prodcode || '').toLowerCase();
       const description = String(row?.description || '').toLowerCase();
       return code.includes(trimmedSearch) || description.includes(trimmedSearch);
     });
@@ -100,7 +100,7 @@ export default function ProductRevenueReportPage() {
       sortReportRows(filteredRows, {
         sortBy,
         ascending,
-        tieBreaker: 'prodCode',
+        tieBreaker: 'prodcode',
         numericColumns: NUMERIC_COLUMNS,
       }),
     [filteredRows, sortBy, ascending]
@@ -152,7 +152,7 @@ export default function ProductRevenueReportPage() {
         'Total Revenue',
       ],
       sortedRows.map((row) => [
-        row.prodCode || '',
+        row.prodcode || '',
         row.description || '',
         row.unit || '',
         row.current_unit_price !== null && row.current_unit_price !== undefined
@@ -269,119 +269,121 @@ export default function ProductRevenueReportPage() {
       {(loading || !error || sortedRows.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {loading ? (
-          <div className="flex min-h-[14rem] items-center justify-center p-8">
-            <LoadingSpinner label="Loading product revenue..." />
-          </div>
-        ) : !error && sortedRows.length === 0 ? (
-          <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
-            <p className="text-base font-semibold text-slate-900">
-              No products found
-            </p>
-            <p className="mt-1 max-w-md text-sm text-slate-600">
-              {trimmedSearch
-                ? 'No products match your current search criteria.'
-                : 'There are currently no product revenue records available to display.'}
-            </p>
-            {trimmedSearch && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Clear search
-              </button>
-            )}
-          </div>
-        ) : sortedRows.length > 0 ? (
-          <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    {COLUMNS.map((col) => {
-                      const isActive = sortBy === col.key;
-                      const indicator = isActive
-                        ? ascending
-                          ? '▲'
-                          : '▼'
-                        : '↕';
+            <div className="flex min-h-[14rem] items-center justify-center p-8">
+              <LoadingSpinner label="Loading product revenue..." />
+            </div>
+          ) : !error && sortedRows.length === 0 ? (
+            <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
+              <p className="text-base font-semibold text-slate-900">
+                No products found
+              </p>
+              <p className="mt-1 max-w-md text-sm text-slate-600">
+                {trimmedSearch
+                  ? 'No products match your current search criteria.'
+                  : 'There are currently no product revenue records available to display.'}
+              </p>
+              {trimmedSearch && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+          ) : sortedRows.length > 0 ? (
+            <>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      {COLUMNS.map((col) => {
+                        const isActive = sortBy === col.key;
+                        const indicator = isActive
+                          ? ascending
+                            ? '▲'
+                            : '▼'
+                          : '↕';
 
-                      return (
-                        <th
-                          key={col.key}
-                          scope="col"
-                          aria-sort={
-                            isActive
-                              ? ascending
-                                ? 'ascending'
-                                : 'descending'
-                              : 'none'
-                          }
-                          className={`px-4 py-3 whitespace-nowrap ${
-                            col.align === 'right' ? 'text-right' : 'text-left'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleSort(col.key)}
-                            aria-label={`Sort by ${col.label}`}
-                            className={`inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider transition hover:text-slate-900 ${
-                              isActive ? 'text-slate-900' : 'text-slate-500'
+                        return (
+                          <th
+                            key={col.key}
+                            scope="col"
+                            aria-sort={
+                              isActive
+                                ? ascending
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none'
+                            }
+                            className={`px-4 py-3 whitespace-nowrap ${
+                              col.align === 'right' ? 'text-right' : 'text-left'
                             }`}
                           >
-                            <span>{col.label}</span>
-                            <span aria-hidden="true" className="text-[10px]">
-                              {indicator}
-                            </span>
-                          </button>
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {sortedRows.map((row) => (
-                    <tr
-                      key={row.prodCode}
-                      className="transition hover:bg-slate-50/80"
-                    >
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                        {row.prodCode || '—'}
-                      </td>
-                      <td className="px-4 py-3 font-medium text-slate-800">
-                        {row.description || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
-                        {row.unit || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                        {formatCurrency(row.current_unit_price)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                        {formatNumber(row.total_quantity_sold)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
-                        {formatCurrency(row.total_revenue)}
-                      </td>
+                            <button
+                              type="button"
+                              onClick={() => handleSort(col.key)}
+                              aria-label={`Sort by ${col.label}`}
+                              className={`inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider transition hover:text-slate-900 ${
+                                isActive ? 'text-slate-900' : 'text-slate-500'
+                              }`}
+                            >
+                              <span>{col.label}</span>
+                              <span aria-hidden="true" className="text-[10px]">
+                                {indicator}
+                              </span>
+                            </button>
+                          </th>
+                        );
+                      })}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {sortedRows.map((row) => (
+                      <tr
+                        key={row.prodcode}
+                        className="transition hover:bg-slate-50/80"
+                      >
+                        <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                          {row.prodcode || '—'}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-800">
+                          {row.description || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                          {row.unit || '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                          {formatCurrency(row.current_unit_price)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                          {formatNumber(row.total_quantity_sold)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          {formatCurrency(row.total_revenue)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-            <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Showing{' '}
-                <span className="font-medium text-slate-900">
-                  {sortedRows.length}
-                </span>{' '}
-                of{' '}
-                <span className="font-medium text-slate-900">{rows.length}</span>{' '}
-                products
-              </p>
-            </div>
-          </>
-        ) : null}
+              <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+                <p>
+                  Showing{' '}
+                  <span className="font-medium text-slate-900">
+                    {sortedRows.length}
+                  </span>{' '}
+                  of{' '}
+                  <span className="font-medium text-slate-900">
+                    {rows.length}
+                  </span>{' '}
+                  products
+                </p>
+              </div>
+            </>
+          ) : null}
         </div>
       )}
     </section>

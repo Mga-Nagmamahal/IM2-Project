@@ -1,14 +1,15 @@
 import { supabase } from '../lib/supabaseClient';
 import {
   TABLES,
-  RECORD_STATUS,
+  VIEWS,
+  RPCS,
   PAY_TERMS,
   USER_TYPES,
 } from '../constants/cmsContract';
-import { formatStamp, STAMP_ACTIONS } from '../utils/stamp';
+import { normalizeDatabaseError } from '../utils/dbError';
 
 const CUSTOMER_COLUMNS =
-  'custno, custname, address, payterm, record_status, stamp';
+  'custno, custname, address, payterm, is_deleted, stamp';
 const MAX_CUSTNO_LENGTH = 5;
 const MAX_CUSTNAME_LENGTH = 20;
 const MAX_ADDRESS_LENGTH = 50;
@@ -20,53 +21,25 @@ const ALLOWED_SORT_COLUMNS = [
   'custname',
   'address',
   'payterm',
-  'record_status',
+  'is_deleted',
+  'stamp',
 ];
-const ALLOWED_STATUS_FILTERS = [
-  RECORD_STATUS.ACTIVE,
-  RECORD_STATUS.INACTIVE,
-  'ALL',
-];
+const CUSTOMER_STATUS_FILTERS = {
+  ACTIVE: 'ACTIVE',
+  DELETED: 'DELETED',
+  ALL: 'ALL',
+};
+const ALLOWED_STATUS_FILTERS = Object.values(CUSTOMER_STATUS_FILTERS);
 
 function normalizeTrimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';
-}
-
-function normalizeServiceError(error, fallbackMessage) {
-  if (error instanceof Error && error.message?.trim()) {
-    return error;
-  }
-
-  if (
-    error &&
-    typeof error === 'object' &&
-    typeof error.message === 'string' &&
-    error.message.trim()
-  ) {
-    const normalized = new Error(error.message.trim());
-    if (error.status !== undefined) {
-      normalized.status = error.status;
-    }
-    if (error.code !== undefined) {
-      normalized.code = error.code;
-    }
-    if (error.details !== undefined) {
-      normalized.details = error.details;
-    }
-    if (error.hint !== undefined) {
-      normalized.hint = error.hint;
-    }
-    return normalized;
-  }
-
-  return new Error(fallbackMessage);
 }
 
 function errorResult(error, fallbackMessage) {
   return {
     data: null,
     count: 0,
-    error: normalizeServiceError(error, fallbackMessage),
+    error: normalizeDatabaseError(error, fallbackMessage),
   };
 }
 
@@ -157,19 +130,29 @@ function resolveActor(actorUsername, payload) {
 }
 
 /**
- * Lists customers with optional search, status filtering, payterm filtering,
- * sorting, and 1-based pagination.
+ * Lists customers with optional search, active/deleted status filtering
+ * (querying customer_active for active rows or customer for deleted/all),
+ * payterm filtering, sorting, and 1-based pagination.
  */
 export async function listCustomers({
   search = '',
-  status = RECORD_STATUS.ACTIVE,
+  status = CUSTOMER_STATUS_FILTERS.ACTIVE,
+  isDeleted,
   payterm = '',
   page = DEFAULT_PAGE,
   pageSize = DEFAULT_PAGE_SIZE,
   sortBy = 'custno',
   ascending = true,
 } = {}) {
-  const normalizedStatus = normalizeTrimmedString(status).toUpperCase();
+  let normalizedStatus;
+  if (typeof isDeleted === 'boolean') {
+    normalizedStatus = isDeleted
+      ? CUSTOMER_STATUS_FILTERS.DELETED
+      : CUSTOMER_STATUS_FILTERS.ACTIVE;
+  } else {
+    normalizedStatus = normalizeTrimmedString(status).toUpperCase();
+  }
+
   if (!ALLOWED_STATUS_FILTERS.includes(normalizedStatus)) {
     return errorResult(
       new Error(
@@ -218,12 +201,17 @@ export async function listCustomers({
   const to = from + pageSize - 1;
 
   try {
+    const sourceTable =
+      normalizedStatus === CUSTOMER_STATUS_FILTERS.ACTIVE
+        ? VIEWS.CUSTOMER_ACTIVE
+        : TABLES.CUSTOMER;
+
     let query = supabase
-      .from(TABLES.CUSTOMER)
+      .from(sourceTable)
       .select(CUSTOMER_COLUMNS, { count: 'exact' });
 
-    if (normalizedStatus !== 'ALL') {
-      query = query.eq('record_status', normalizedStatus);
+    if (normalizedStatus === CUSTOMER_STATUS_FILTERS.DELETED) {
+      query = query.eq('is_deleted', true);
     }
 
     if (rawPayterm) {
@@ -256,7 +244,7 @@ export async function listCustomers({
 }
 
 /**
- * SPEC.md convenience wrapper: accepts either a userType string
+ * Convenience wrapper accepting either a userType string
  * ('USER' | 'ADMIN' | 'SUPERADMIN') or a listCustomers options object.
  */
 export async function getCustomers(userTypeOrOptions) {
@@ -265,8 +253,8 @@ export async function getCustomers(userTypeOrOptions) {
     const status =
       normalizedRole === USER_TYPES.ADMIN ||
       normalizedRole === USER_TYPES.SUPERADMIN
-        ? 'ALL'
-        : RECORD_STATUS.ACTIVE;
+        ? CUSTOMER_STATUS_FILTERS.ALL
+        : CUSTOMER_STATUS_FILTERS.ACTIVE;
     return listCustomers({ status });
   }
 
@@ -274,7 +262,7 @@ export async function getCustomers(userTypeOrOptions) {
     return listCustomers(userTypeOrOptions);
   }
 
-  return listCustomers({ status: RECORD_STATUS.ACTIVE });
+  return listCustomers({ status: CUSTOMER_STATUS_FILTERS.ACTIVE });
 }
 
 /**
@@ -308,7 +296,8 @@ export async function getCustomerById(custno) {
 }
 
 /**
- * Creates a new ACTIVE customer record with an ADD audit stamp.
+ * Creates a new active customer record via rpc_create_customer so PostgreSQL
+ * sets app.username and database triggers populate stamp & audit_log.
  */
 export async function createCustomer(payload = {}, actorUsername) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -339,20 +328,16 @@ export async function createCustomer(payload = {}, actorUsername) {
   }
 
   const actor = resolveActor(actorUsername, payload);
-  const newCustomer = {
-    custno: custnoCheck.value,
-    custname: custnameCheck.value,
-    address: addressCheck.value,
-    payterm: paytermCheck.value,
-    record_status: RECORD_STATUS.ACTIVE,
-    stamp: formatStamp(STAMP_ACTIONS.ADD, actor),
-  };
 
   try {
     const { data, error } = await supabase
-      .from(TABLES.CUSTOMER)
-      .insert(newCustomer)
-      .select(CUSTOMER_COLUMNS)
+      .rpc(RPCS.CREATE_CUSTOMER, {
+        p_custno: custnoCheck.value,
+        p_custname: custnameCheck.value,
+        p_address: addressCheck.value,
+        p_payterm: paytermCheck.value,
+        p_actor: actor,
+      })
       .single();
 
     if (error) {
@@ -373,7 +358,7 @@ export const addCustomer = createCustomer;
 
 /**
  * Updates editable fields (custname, address, payterm) of an existing customer
- * with an EDIT audit stamp. Primary key and record_status are never altered here.
+ * via rpc_update_customer. Primary key and is_deleted are never altered here.
  */
 export async function updateCustomer(custno, updates = {}, actorUsername) {
   const custnoCheck = validateCustno(custno);
@@ -424,14 +409,14 @@ export async function updateCustomer(custno, updates = {}, actorUsername) {
   }
 
   const actor = resolveActor(actorUsername, updates);
-  patch.stamp = formatStamp(STAMP_ACTIONS.EDIT, actor);
 
   try {
     const { data, error } = await supabase
-      .from(TABLES.CUSTOMER)
-      .update(patch)
-      .eq('custno', custnoCheck.value)
-      .select(CUSTOMER_COLUMNS)
+      .rpc(RPCS.UPDATE_CUSTOMER, {
+        p_custno: custnoCheck.value,
+        p_updates: patch,
+        p_actor: actor,
+      })
       .single();
 
     if (error) {
@@ -449,7 +434,8 @@ export async function updateCustomer(custno, updates = {}, actorUsername) {
 }
 
 /**
- * Soft-deletes a customer by setting record_status = 'INACTIVE' and a DELETE stamp.
+ * Soft-deletes a customer by setting is_deleted = true via rpc_soft_delete_customer.
+ * Surfaces trg_check_children() active-child-record errors cleanly.
  */
 export async function softDeleteCustomer(custno, actorUsername) {
   const custnoCheck = validateCustno(custno);
@@ -458,17 +444,13 @@ export async function softDeleteCustomer(custno, actorUsername) {
   }
 
   const actor = resolveActor(actorUsername);
-  const patch = {
-    record_status: RECORD_STATUS.INACTIVE,
-    stamp: formatStamp(STAMP_ACTIONS.DELETE, actor),
-  };
 
   try {
     const { data, error } = await supabase
-      .from(TABLES.CUSTOMER)
-      .update(patch)
-      .eq('custno', custnoCheck.value)
-      .select(CUSTOMER_COLUMNS)
+      .rpc(RPCS.SOFT_DELETE_CUSTOMER, {
+        p_custno: custnoCheck.value,
+        p_actor: actor,
+      })
       .single();
 
     if (error) {
@@ -486,7 +468,7 @@ export async function softDeleteCustomer(custno, actorUsername) {
 }
 
 /**
- * Restores an INACTIVE customer by setting record_status = 'ACTIVE' and a RECOVER stamp.
+ * Restores a soft-deleted customer by setting is_deleted = false via rpc_restore_customer.
  */
 export async function restoreCustomer(custno, actorUsername) {
   const custnoCheck = validateCustno(custno);
@@ -495,17 +477,13 @@ export async function restoreCustomer(custno, actorUsername) {
   }
 
   const actor = resolveActor(actorUsername);
-  const patch = {
-    record_status: RECORD_STATUS.ACTIVE,
-    stamp: formatStamp(STAMP_ACTIONS.RECOVER, actor),
-  };
 
   try {
     const { data, error } = await supabase
-      .from(TABLES.CUSTOMER)
-      .update(patch)
-      .eq('custno', custnoCheck.value)
-      .select(CUSTOMER_COLUMNS)
+      .rpc(RPCS.RESTORE_CUSTOMER, {
+        p_custno: custnoCheck.value,
+        p_actor: actor,
+      })
       .single();
 
     if (error) {

@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RECORD_STATUS } from '../constants/cmsContract';
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { getCustomers, recoverCustomer } from '../services/customerService';
+import { listCustomers, restoreCustomer } from '../services/customerService';
 
 function useSafeAuth() {
   try {
     return useAuth();
   } catch (err) {
     if (err instanceof Error && /AuthProvider/i.test(err.message)) {
-      return {
-        profile: null,
-        user: null,
-      };
+      return { profile: null, user: null };
     }
     throw err;
   }
@@ -27,13 +25,9 @@ function resolveActorUsername(auth) {
   );
 }
 
-function getCustomerPayterm(customer) {
-  return customer?.payterm ?? customer?.payterms ?? '';
-}
-
 /**
- * Deleted Customers archive page displaying INACTIVE customer records
- * with search filtering, audit stamp visibility, and customer recovery.
+ * Archive of soft-deleted customers (is_deleted = true) with search filtering,
+ * audit stamp visibility, and administrator Restore capability.
  */
 export default function DeletedCustomersPage() {
   const auth = useSafeAuth();
@@ -43,10 +37,10 @@ export default function DeletedCustomersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [reloadToken, setReloadToken] = useState(0);
-  const [recoveringCustno, setRecoveringCustno] = useState(null);
+  const [restoringCustno, setRestoringCustno] = useState('');
   const [toastMessage, setToastMessage] = useState('');
-  const [recoverError, setRecoverError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [reloadToken, setReloadToken] = useState(0);
 
   const requestIdRef = useRef(0);
 
@@ -58,9 +52,12 @@ export default function DeletedCustomersPage() {
     setError('');
 
     Promise.resolve(
-      getCustomers({
-        status: RECORD_STATUS.INACTIVE,
+      listCustomers({
+        status: 'DELETED',
+        page: 1,
         pageSize: 100,
+        sortBy: 'custno',
+        ascending: true,
       })
     )
       .then((result) => {
@@ -69,18 +66,16 @@ export default function DeletedCustomersPage() {
         }
         if (result?.error) {
           setCustomers([]);
-          setError(
-            result.error.message || 'Unable to load deleted customer records.'
-          );
+          setError(result.error.message || 'Unable to load deleted customers.');
           setLoading(false);
           return;
         }
 
         const rows = Array.isArray(result?.data) ? result.data : [];
-        const inactiveRows = rows.filter(
-          (customer) => customer?.record_status === RECORD_STATUS.INACTIVE
+        const deletedRows = rows.filter((customer) =>
+          Boolean(customer?.is_deleted)
         );
-        setCustomers(inactiveRows);
+        setCustomers(deletedRows);
         setError('');
         setLoading(false);
       })
@@ -92,7 +87,7 @@ export default function DeletedCustomersPage() {
         setError(
           err instanceof Error && err.message
             ? err.message
-            : 'Unable to load deleted customer records.'
+            : 'Unable to load deleted customers.'
         );
         setLoading(false);
       });
@@ -129,50 +124,51 @@ export default function DeletedCustomersPage() {
     setToastMessage('');
   }, []);
 
-  const handleDismissRecoverError = useCallback(() => {
-    setRecoverError('');
+  const handleDismissActionError = useCallback(() => {
+    setActionError('');
   }, []);
 
-  const handleRecover = useCallback(
+  const handleRestore = useCallback(
     async (customer) => {
-      if (!customer?.custno || recoveringCustno) {
+      if (!customer?.custno || restoringCustno) {
         return;
       }
 
       const targetCustno = customer.custno;
       const displayName = customer.custname || targetCustno;
 
-      setRecoveringCustno(targetCustno);
-      setRecoverError('');
+      setRestoringCustno(targetCustno);
+      setActionError('');
+      setToastMessage('');
 
       try {
-        const result = await recoverCustomer(targetCustno, actorUsername);
+        const result = await restoreCustomer(targetCustno, actorUsername);
         if (result?.error) {
-          setRecoverError(
+          setActionError(
             result.error.message ||
-              `Unable to recover customer ${displayName} (${targetCustno}).`
+              `Unable to restore customer ${displayName} (${targetCustno}).`
           );
-          setRecoveringCustno(null);
+          setRestoringCustno('');
           return;
         }
 
         setCustomers((prev) =>
           prev.filter((item) => item.custno !== targetCustno)
         );
-        setRecoveringCustno(null);
+        setRestoringCustno('');
         setToastMessage(
-          `Customer ${displayName} (${targetCustno}) has been recovered and restored to ${RECORD_STATUS.ACTIVE} status.`
+          `Customer ${displayName} (${targetCustno}) has been restored to active status.`
         );
       } catch (err) {
-        setRecoverError(
+        setActionError(
           err instanceof Error && err.message
             ? err.message
-            : `Unable to recover customer ${displayName} (${targetCustno}).`
+            : `Unable to restore customer ${displayName} (${targetCustno}).`
         );
-        setRecoveringCustno(null);
+        setRestoringCustno('');
       }
     },
-    [actorUsername, recoveringCustno]
+    [actorUsername, restoringCustno]
   );
 
   return (
@@ -183,16 +179,24 @@ export default function DeletedCustomersPage() {
             Deleted Customers
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Review deactivated HOPE, Inc. customer records and restore them to
-            active status.
+            Soft-deleted customer records (is_deleted = true) available for
+            administrator restoration.
           </p>
         </div>
 
-        {!loading && !error && (
-          <span className="inline-flex w-fit items-center rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
-            {customers.length} Inactive
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!loading && !error && (
+            <span className="inline-flex w-fit items-center rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
+              {customers.length} Deleted
+            </span>
+          )}
+          <Link
+            to={ROUTES.CUSTOMERS}
+            className="inline-flex w-fit items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Back to Customers
+          </Link>
+        </div>
       </div>
 
       {toastMessage && (
@@ -212,15 +216,15 @@ export default function DeletedCustomersPage() {
         </div>
       )}
 
-      {recoverError && (
+      {actionError && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
         >
-          <span>{recoverError}</span>
+          <span>{actionError}</span>
           <button
             type="button"
-            onClick={handleDismissRecoverError}
+            onClick={handleDismissActionError}
             className="inline-flex items-center rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
           >
             Dismiss
@@ -275,123 +279,130 @@ export default function DeletedCustomersPage() {
       {(loading || !error || filteredCustomers.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {loading ? (
-          <div className="flex min-h-[14rem] items-center justify-center p-8">
-            <LoadingSpinner label="Loading deleted customers..." />
-          </div>
-        ) : !error && filteredCustomers.length === 0 ? (
-          <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
-            <p className="text-base font-semibold text-slate-900">
-              No deleted customers found
-            </p>
-            <p className="mt-1 max-w-md text-sm text-slate-600">
-              {trimmedSearch
-                ? 'No deleted customer records match your current search criteria.'
-                : 'There are currently no inactive customer records to recover.'}
-            </p>
-            {trimmedSearch && (
-              <button
-                type="button"
-                onClick={handleClearSearch}
-                className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Clear search
-              </button>
-            )}
-          </div>
-        ) : filteredCustomers.length > 0 ? (
-          <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Customer No
-                    </th>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Customer Name
-                    </th>
-                    <th scope="col" className="px-4 py-3">
-                      Address
-                    </th>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Payment Term
-                    </th>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Audit Stamp
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-4 py-3 text-right whitespace-nowrap"
-                    >
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {filteredCustomers.map((customer) => {
-                    const payterm = getCustomerPayterm(customer);
-                    const displayName = customer.custname || customer.custno;
-                    const isRecovering = recoveringCustno === customer.custno;
-
-                    return (
-                      <tr
-                        key={customer.custno}
-                        className="transition hover:bg-slate-50/80"
-                      >
-                        <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                          {customer.custno}
-                        </td>
-                        <td className="px-4 py-3 font-medium text-slate-900 whitespace-nowrap">
-                          {customer.custname || '—'}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {customer.address || '—'}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          {payterm ? (
-                            <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                              {payterm}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
-                          {customer.stamp || '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleRecover(customer)}
-                            disabled={Boolean(recoveringCustno)}
-                            title={`Recover ${displayName} (${customer.custno})`}
-                            className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {isRecovering ? 'Recovering...' : 'Recover'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="flex min-h-[12rem] items-center justify-center p-8">
+              <LoadingSpinner label="Loading deleted customers..." />
             </div>
-
-            <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Showing{' '}
-                <span className="font-medium text-slate-900">
-                  {filteredCustomers.length}
-                </span>{' '}
-                of{' '}
-                <span className="font-medium text-slate-900">
-                  {customers.length}
-                </span>{' '}
-                deleted customers
+          ) : !error && filteredCustomers.length === 0 ? (
+            <div className="flex min-h-[12rem] flex-col items-center justify-center p-8 text-center">
+              <p className="text-base font-semibold text-slate-900">
+                No deleted customers found
               </p>
+              <p className="mt-1 max-w-md text-sm text-slate-600">
+                {trimmedSearch
+                  ? 'No deleted customer records match your current search criteria.'
+                  : 'There are currently no soft-deleted customer records to restore.'}
+              </p>
+              {trimmedSearch && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  className="mt-4 inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Clear search
+                </button>
+              )}
             </div>
-          </>
-        ) : null}
+          ) : filteredCustomers.length > 0 ? (
+            <>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Customer No
+                      </th>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Customer Name
+                      </th>
+                      <th scope="col" className="px-4 py-3">
+                        Address
+                      </th>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Payment Term
+                      </th>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Audit Stamp
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-right whitespace-nowrap"
+                      >
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {filteredCustomers.map((customer) => {
+                      const payterm = customer.payterm ?? '';
+                      const displayName = customer.custname || customer.custno;
+                      const isRestoring = restoringCustno === customer.custno;
+
+                      return (
+                        <tr
+                          key={customer.custno}
+                          className="transition hover:bg-slate-50/80"
+                        >
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                            <Link
+                              to={`${ROUTES.CUSTOMERS}/${encodeURIComponent(
+                                customer.custno
+                              )}`}
+                              className="underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
+                            >
+                              {customer.custno}
+                            </Link>
+                          </td>
+                          <td className="px-4 py-3 font-medium text-slate-900 whitespace-nowrap">
+                            {customer.custname || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {customer.address || '—'}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {payterm ? (
+                              <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                                {payterm}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
+                            {customer.stamp || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => handleRestore(customer)}
+                              disabled={Boolean(restoringCustno)}
+                              title={`Restore ${displayName} (${customer.custno})`}
+                              className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {isRestoring ? 'Restoring...' : 'Restore'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+                <p>
+                  Showing{' '}
+                  <span className="font-medium text-slate-900">
+                    {filteredCustomers.length}
+                  </span>{' '}
+                  of{' '}
+                  <span className="font-medium text-slate-900">
+                    {customers.length}
+                  </span>{' '}
+                  deleted customers
+                </p>
+              </div>
+            </>
+          ) : null}
         </div>
       )}
     </section>

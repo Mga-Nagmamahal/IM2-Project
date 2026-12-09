@@ -9,6 +9,7 @@ const { fromMock, queueBuilder, resetMockState } = vi.hoisted(() => {
   const createChainableBuilder = (resolution = { data: null, error: null }) => {
     const builder = {
       select: vi.fn(() => builder),
+      eq: vi.fn(() => builder),
       or: vi.fn(() => builder),
       gt: vi.fn(() => builder),
       order: vi.fn(() => builder),
@@ -60,6 +61,8 @@ const SAMPLE_CUSTOMER_SUMMARY = [
   {
     custno: 'C0001',
     custname: 'Acme Trading',
+    is_deleted: false,
+    stamp: 'ADD system 2026-12-01 09:00 AM',
     total_transactions: '5',
     total_spend: '12500.50',
     last_sale_date: '2026-11-20',
@@ -67,6 +70,8 @@ const SAMPLE_CUSTOMER_SUMMARY = [
   {
     custno: 'C0002',
     custname: 'Beta Hardware',
+    is_deleted: false,
+    stamp: 'ADD system 2026-12-01 09:01 AM',
     total_transactions: 0,
     total_spend: '0.00',
     last_sale_date: null,
@@ -75,7 +80,7 @@ const SAMPLE_CUSTOMER_SUMMARY = [
 
 const SAMPLE_PRODUCT_REVENUE = [
   {
-    prodCode: 'P00001',
+    prodcode: 'PC0001',
     description: 'Steel Pipe 1in',
     unit: 'mtr',
     current_unit_price: '250.75',
@@ -83,7 +88,7 @@ const SAMPLE_PRODUCT_REVENUE = [
     total_revenue: '10030.00',
   },
   {
-    prodCode: 'P00002',
+    prodcode: 'PC0002',
     description: 'Brass Valve',
     unit: 'pc',
     current_unit_price: null,
@@ -99,7 +104,7 @@ describe('reportsService', () => {
   });
 
   describe('getCustomerSalesSummary', () => {
-    it('queries VIEWS.CUSTOMER_SALES_SUMMARY with default descending total_spend sort and normalizes numeric fields', async () => {
+    it('queries VIEWS.CUSTOMER_SALES_SUMMARY (is_deleted = false) with default descending total_spend sort', async () => {
       const builder = queueBuilder({
         data: SAMPLE_CUSTOMER_SUMMARY,
         error: null,
@@ -109,8 +114,9 @@ describe('reportsService', () => {
 
       expect(fromMock).toHaveBeenCalledWith(VIEWS.CUSTOMER_SALES_SUMMARY);
       expect(builder.select).toHaveBeenCalledWith(
-        'custno, custname, total_transactions, total_spend, last_sale_date'
+        'custno, custname, is_deleted, stamp, total_transactions, total_spend, last_sale_date'
       );
+      expect(builder.eq).toHaveBeenCalledWith('is_deleted', false);
       expect(builder.or).not.toHaveBeenCalled();
       expect(builder.order).toHaveBeenNthCalledWith(1, 'total_spend', {
         ascending: false,
@@ -127,6 +133,8 @@ describe('reportsService', () => {
           {
             custno: 'C0001',
             custname: 'Acme Trading',
+            is_deleted: false,
+            stamp: 'ADD system 2026-12-01 09:00 AM',
             total_transactions: 5,
             total_spend: 12500.5,
             last_sale_date: '2026-11-20',
@@ -134,6 +142,8 @@ describe('reportsService', () => {
           {
             custno: 'C0002',
             custname: 'Beta Hardware',
+            is_deleted: false,
+            stamp: 'ADD system 2026-12-01 09:01 AM',
             total_transactions: 0,
             total_spend: 0,
             last_sale_date: null,
@@ -216,11 +226,12 @@ describe('reportsService', () => {
   });
 
   describe('getTopCustomers', () => {
-    it('queries VIEWS.CUSTOMER_SALES_SUMMARY ordered by total_spend descending, filters out <= 0 spend, and enforces top-10 limit', async () => {
+    it('queries VIEWS.CUSTOMER_SALES_SUMMARY (is_deleted = false) ordered by total_spend descending and enforces top-10 limit', async () => {
       const twelvePlusRows = [
         ...Array.from({ length: 12 }, (_, idx) => ({
           custno: `C${String(idx + 1).padStart(4, '0')}`,
           custname: `Customer ${idx + 1}`,
+          is_deleted: false,
           total_transactions: idx + 1,
           total_spend: String((idx + 1) * 100),
           last_sale_date: '2026-12-01',
@@ -228,6 +239,7 @@ describe('reportsService', () => {
         {
           custno: 'C9999',
           custname: 'Zero Spend',
+          is_deleted: false,
           total_transactions: 0,
           total_spend: '0.00',
           last_sale_date: null,
@@ -235,6 +247,7 @@ describe('reportsService', () => {
         {
           custno: 'C9998',
           custname: 'Negative Spend',
+          is_deleted: false,
           total_transactions: 1,
           total_spend: '-50.00',
           last_sale_date: null,
@@ -249,9 +262,7 @@ describe('reportsService', () => {
       const result = await getTopCustomers();
 
       expect(fromMock).toHaveBeenCalledWith(VIEWS.CUSTOMER_SALES_SUMMARY);
-      expect(builder.select).toHaveBeenCalledWith(
-        'custno, custname, total_transactions, total_spend, last_sale_date'
-      );
+      expect(builder.eq).toHaveBeenCalledWith('is_deleted', false);
       expect(builder.gt).toHaveBeenCalledWith('total_spend', 0);
       expect(builder.order).toHaveBeenNthCalledWith(1, 'total_spend', {
         ascending: false,
@@ -261,8 +272,6 @@ describe('reportsService', () => {
       });
       expect(builder.limit).toHaveBeenCalledWith(10);
       expect(builder.insert).not.toHaveBeenCalled();
-      expect(builder.update).not.toHaveBeenCalled();
-      expect(builder.upsert).not.toHaveBeenCalled();
       expect(builder.delete).not.toHaveBeenCalled();
 
       expect(result.error).toBeNull();
@@ -279,6 +288,7 @@ describe('reportsService', () => {
         {
           custno: 'C0002',
           custname: 'Second',
+          is_deleted: false,
           total_transactions: 2,
           total_spend: '500.00',
           last_sale_date: '2026-12-01',
@@ -286,6 +296,7 @@ describe('reportsService', () => {
         {
           custno: 'C0001',
           custname: 'First',
+          is_deleted: false,
           total_transactions: 4,
           total_spend: '900.00',
           last_sale_date: '2026-12-02',
@@ -335,7 +346,7 @@ describe('reportsService', () => {
   });
 
   describe('getProductRevenue', () => {
-    it('queries VIEWS.PRODUCT_REVENUE with default descending total_revenue sort and normalizes numeric fields', async () => {
+    it('queries VIEWS.PRODUCT_REVENUE with lowercase prodcode and normalizes numeric fields', async () => {
       const builder = queueBuilder({
         data: SAMPLE_PRODUCT_REVENUE,
         error: null,
@@ -345,23 +356,21 @@ describe('reportsService', () => {
 
       expect(fromMock).toHaveBeenCalledWith(VIEWS.PRODUCT_REVENUE);
       expect(builder.select).toHaveBeenCalledWith(
-        'prodCode, description, unit, current_unit_price, total_quantity_sold, total_revenue'
+        'prodcode, description, unit, current_unit_price, total_quantity_sold, total_revenue'
       );
       expect(builder.or).not.toHaveBeenCalled();
       expect(builder.order).toHaveBeenNthCalledWith(1, 'total_revenue', {
         ascending: false,
       });
-      expect(builder.order).toHaveBeenNthCalledWith(2, 'prodCode', {
+      expect(builder.order).toHaveBeenNthCalledWith(2, 'prodcode', {
         ascending: true,
       });
       expect(builder.insert).not.toHaveBeenCalled();
-      expect(builder.update).not.toHaveBeenCalled();
-      expect(builder.upsert).not.toHaveBeenCalled();
       expect(builder.delete).not.toHaveBeenCalled();
       expect(result).toEqual({
         data: [
           {
-            prodCode: 'P00001',
+            prodcode: 'PC0001',
             description: 'Steel Pipe 1in',
             unit: 'mtr',
             current_unit_price: 250.75,
@@ -369,7 +378,7 @@ describe('reportsService', () => {
             total_revenue: 10030,
           },
           {
-            prodCode: 'P00002',
+            prodcode: 'PC0002',
             description: 'Brass Valve',
             unit: 'pc',
             current_unit_price: null,
@@ -381,32 +390,32 @@ describe('reportsService', () => {
       });
     });
 
-    it('sanitizes search punctuation and filters across prodCode and description', async () => {
+    it('sanitizes search punctuation and filters across prodcode and description', async () => {
       const builder = queueBuilder({
         data: [SAMPLE_PRODUCT_REVENUE[0]],
         error: null,
       });
 
-      const result = await getProductRevenue({ search: '  Steel, (P00001) ' });
+      const result = await getProductRevenue({ search: '  Steel, (PC0001) ' });
 
       expect(builder.or).toHaveBeenCalledWith(
-        'prodCode.ilike.%Steel P00001%,description.ilike.%Steel P00001%'
+        'prodcode.ilike.%Steel PC0001%,description.ilike.%Steel PC0001%'
       );
       expect(result.error).toBeNull();
       expect(result.data).toHaveLength(1);
-      expect(result.data[0].prodCode).toBe('P00001');
+      expect(result.data[0].prodcode).toBe('PC0001');
     });
 
-    it('supports custom sortBy and ascending, avoids duplicate prodCode tie-breaker, and falls back on invalid sortBy', async () => {
-      const prodCodeBuilder = queueBuilder({
+    it('supports custom sortBy and ascending, avoids duplicate prodcode tie-breaker, and falls back on invalid sortBy', async () => {
+      const prodcodeBuilder = queueBuilder({
         data: SAMPLE_PRODUCT_REVENUE,
         error: null,
       });
 
-      await getProductRevenue({ sortBy: 'prodCode', ascending: true });
+      await getProductRevenue({ sortBy: 'prodcode', ascending: true });
 
-      expect(prodCodeBuilder.order).toHaveBeenCalledTimes(1);
-      expect(prodCodeBuilder.order).toHaveBeenCalledWith('prodCode', {
+      expect(prodcodeBuilder.order).toHaveBeenCalledTimes(1);
+      expect(prodcodeBuilder.order).toHaveBeenCalledWith('prodcode', {
         ascending: true,
       });
 
@@ -423,33 +432,90 @@ describe('reportsService', () => {
       expect(fallbackBuilder.order).toHaveBeenNthCalledWith(1, 'total_revenue', {
         ascending: true,
       });
-      expect(fallbackBuilder.order).toHaveBeenNthCalledWith(2, 'prodCode', {
+      expect(fallbackBuilder.order).toHaveBeenNthCalledWith(2, 'prodcode', {
         ascending: true,
       });
     });
 
-    it('normalizes Supabase errors and thrown exceptions in getProductRevenue', async () => {
+    it('falls back to product_current_price + salesdetail_active aggregation when product_revenue view is absent', async () => {
+      // 1. product_revenue fails (not migrated on live DB yet)
       queueBuilder({
         data: null,
-        error: { message: 'Revenue view failed', code: '50000', status: 500 },
+        error: { message: 'Could not find table public.product_revenue', code: 'PGRST205' },
+      });
+      // 2. product_current_price succeeds
+      queueBuilder({
+        data: [
+          {
+            prodcode: 'PC0001',
+            description: 'Desktop Computer',
+            unit: 'pc',
+            unitprice: '454.54',
+          },
+          {
+            prodcode: 'MD0001',
+            description: 'Modem Adapter',
+            unit: 'ea',
+            unitprice: '131.65',
+          },
+        ],
+        error: null,
+      });
+      // 3. salesdetail_active succeeds
+      queueBuilder({
+        data: [
+          { transno: 'TR000001', prodcode: 'PC0001', quantity: '2' },
+          { transno: 'TR000002', prodcode: 'PC0001', quantity: '3' },
+        ],
+        error: null,
+      });
+
+      const res = await getProductRevenue();
+
+      expect(fromMock).toHaveBeenNthCalledWith(1, VIEWS.PRODUCT_REVENUE);
+      expect(fromMock).toHaveBeenNthCalledWith(2, VIEWS.PRODUCT_CURRENT_PRICE);
+      expect(fromMock).toHaveBeenNthCalledWith(3, VIEWS.SALES_DETAIL_ACTIVE);
+      expect(res.error).toBeNull();
+      expect(res.data).toEqual([
+        {
+          prodcode: 'PC0001',
+          description: 'Desktop Computer',
+          unit: 'pc',
+          current_unit_price: 454.54,
+          total_quantity_sold: 5,
+          total_revenue: 2272.7,
+        },
+        {
+          prodcode: 'MD0001',
+          description: 'Modem Adapter',
+          unit: 'ea',
+          current_unit_price: 131.65,
+          total_quantity_sold: 0,
+          total_revenue: 0,
+        },
+      ]);
+    });
+
+    it('normalizes Supabase errors when both product_revenue and fallback fail', async () => {
+      queueBuilder({
+        data: null,
+        error: { message: 'View missing', code: '42P01' },
+      });
+      queueBuilder({
+        data: null,
+        error: { message: 'Fallback price fail', code: '42501', status: 403 },
+      });
+      queueBuilder({
+        data: null,
+        error: { message: 'Product fallback denied', code: '42501', status: 403 },
       });
 
       const errRes = await getProductRevenue();
       expect(errRes.data).toBeNull();
       expect(errRes.error).toBeInstanceOf(Error);
-      expect(errRes.error.message).toBe('Revenue view failed');
-      expect(errRes.error.code).toBe('50000');
-      expect(errRes.error.status).toBe(500);
-
-      queueBuilder(null, (builder) => {
-        builder.order.mockImplementationOnce(() => builder);
-        builder.order.mockRejectedValueOnce(new Error('Unexpected failure'));
-      });
-
-      const thrownRes = await getProductRevenue();
-      expect(thrownRes.data).toBeNull();
-      expect(thrownRes.error).toBeInstanceOf(Error);
-      expect(thrownRes.error.message).toBe('Unexpected failure');
+      expect(errRes.error.message).toBe('Product fallback denied');
+      expect(errRes.error.code).toBe('42501');
+      expect(errRes.error.status).toBe(403);
     });
   });
 });

@@ -27,12 +27,11 @@ function mapRowsToRights(rows) {
   }
 
   for (const row of rows) {
-    if (
-      row &&
-      typeof row.rightCode === 'string' &&
-      Object.prototype.hasOwnProperty.call(nextRights, row.rightCode)
-    ) {
-      nextRights[row.rightCode] = Number(row.hasRight) === 1 ? 1 : 0;
+    if (row && typeof row.rightCode === 'string') {
+      const code = row.rightCode.trim();
+      if (code) {
+        nextRights[code] = Number(row.hasRight) === 1 ? 1 : 0;
+      }
     }
   }
 

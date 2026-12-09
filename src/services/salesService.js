@@ -1,12 +1,13 @@
 import { supabase } from '../lib/supabaseClient';
-import { TABLES, VIEWS } from '../constants/cmsContract';
+import { VIEWS } from '../constants/cmsContract';
+import { normalizeDatabaseError } from '../utils/dbError';
 
-const SALES_COLUMNS = 'transNo, salesDate, custNo, empNo';
-const SALES_DETAIL_COLUMNS = 'transNo, prodCode, quantity';
-const PRODUCT_COLUMNS = 'prodCode, description, unit';
-const PRICE_HIST_COLUMNS = 'effDate, prodCode, unitPrice';
+const SALES_COLUMNS = 'transno, salesdate, custno, empno, stamp';
+const SALES_DETAIL_COLUMNS = 'transno, prodcode, quantity, stamp';
+const PRODUCT_COLUMNS = 'prodcode, description, unit, stamp';
+const PRICE_HIST_COLUMNS = 'effdate, prodcode, unitprice, stamp';
 const PRODUCT_CURRENT_PRICE_COLUMNS =
-  'prodCode, description, unit, unitPrice, current_unit_price, effDate, current_eff_date';
+  'prodcode, description, unit, stamp, unitprice, current_unit_price, effdate, current_eff_date';
 
 const MAX_TRANSNO_LENGTH = 8;
 const MAX_CUSTNO_LENGTH = 5;
@@ -18,41 +19,11 @@ function normalizeTrimmedString(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeServiceError(error, fallbackMessage) {
-  if (error instanceof Error && error.message?.trim()) {
-    return error;
-  }
-
-  if (
-    error &&
-    typeof error === 'object' &&
-    typeof error.message === 'string' &&
-    error.message.trim()
-  ) {
-    const normalized = new Error(error.message.trim());
-    if (error.status !== undefined) {
-      normalized.status = error.status;
-    }
-    if (error.code !== undefined) {
-      normalized.code = error.code;
-    }
-    if (error.details !== undefined) {
-      normalized.details = error.details;
-    }
-    if (error.hint !== undefined) {
-      normalized.hint = error.hint;
-    }
-    return normalized;
-  }
-
-  return new Error(fallbackMessage);
-}
-
 function errorResult(error, fallbackMessage) {
   return {
     data: null,
     count: 0,
-    error: normalizeServiceError(error, fallbackMessage),
+    error: normalizeDatabaseError(error, fallbackMessage),
   };
 }
 
@@ -72,51 +43,51 @@ function roundCurrency(value) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-function validateCustNo(custno) {
-  const cleanCustNo = normalizeTrimmedString(custno);
-  if (!cleanCustNo) {
+function validateCustno(custno) {
+  const cleanCustno = normalizeTrimmedString(custno);
+  if (!cleanCustno) {
     return {
       value: null,
-      error: new Error('Customer number (custNo) is required.'),
+      error: new Error('Customer number (custno) is required.'),
     };
   }
-  if (cleanCustNo.length > MAX_CUSTNO_LENGTH) {
+  if (cleanCustno.length > MAX_CUSTNO_LENGTH) {
     return {
       value: null,
       error: new Error(
-        `Customer number (custNo) must be ${MAX_CUSTNO_LENGTH} characters or fewer.`
+        `Customer number (custno) must be ${MAX_CUSTNO_LENGTH} characters or fewer.`
       ),
     };
   }
-  return { value: cleanCustNo, error: null };
+  return { value: cleanCustno, error: null };
 }
 
-function validateTransNo(transNo) {
-  const cleanTransNo = normalizeTrimmedString(transNo);
-  if (!cleanTransNo) {
+function validateTransno(transno) {
+  const cleanTransno = normalizeTrimmedString(transno);
+  if (!cleanTransno) {
     return {
       value: null,
-      error: new Error('Transaction number (transNo) is required.'),
+      error: new Error('Transaction number (transno) is required.'),
     };
   }
-  if (cleanTransNo.length > MAX_TRANSNO_LENGTH) {
+  if (cleanTransno.length > MAX_TRANSNO_LENGTH) {
     return {
       value: null,
       error: new Error(
-        `Transaction number (transNo) must be ${MAX_TRANSNO_LENGTH} characters or fewer.`
+        `Transaction number (transno) must be ${MAX_TRANSNO_LENGTH} characters or fewer.`
       ),
     };
   }
-  return { value: cleanTransNo, error: null };
+  return { value: cleanTransno, error: null };
 }
 
 /**
- * Lists read-only sales transactions ordered by salesDate descending with
- * optional search, custNo filter, and 1-based pagination.
+ * Lists read-only active sales transactions ordered by salesdate descending with
+ * optional search, custno filter, and 1-based pagination.
  */
 export async function getAllSales({
   search = '',
-  custNo = '',
+  custno = '',
   page = DEFAULT_PAGE,
   pageSize = DEFAULT_PAGE_SIZE,
 } = {}) {
@@ -134,11 +105,11 @@ export async function getAllSales({
     );
   }
 
-  const cleanCustNo = normalizeTrimmedString(custNo);
-  if (cleanCustNo.length > MAX_CUSTNO_LENGTH) {
+  const cleanCustno = normalizeTrimmedString(custno);
+  if (cleanCustno.length > MAX_CUSTNO_LENGTH) {
     return errorResult(
       new Error(
-        `Customer number (custNo) must be ${MAX_CUSTNO_LENGTH} characters or fewer.`
+        `Customer number (custno) must be ${MAX_CUSTNO_LENGTH} characters or fewer.`
       ),
       'Invalid customer number.'
     );
@@ -150,22 +121,22 @@ export async function getAllSales({
 
   try {
     let query = supabase
-      .from(TABLES.SALES)
+      .from(VIEWS.SALES_ACTIVE)
       .select(SALES_COLUMNS, { count: 'exact' });
 
-    if (cleanCustNo) {
-      query = query.eq('custNo', cleanCustNo);
+    if (cleanCustno) {
+      query = query.eq('custno', cleanCustno);
     }
 
     if (safeSearch) {
       query = query.or(
-        `transNo.ilike.%${safeSearch}%,custNo.ilike.%${safeSearch}%,empNo.ilike.%${safeSearch}%`
+        `transno.ilike.%${safeSearch}%,custno.ilike.%${safeSearch}%,empno.ilike.%${safeSearch}%`
       );
     }
 
     const { data, count, error } = await query
-      .order('salesDate', { ascending: false })
-      .order('transNo', { ascending: false })
+      .order('salesdate', { ascending: false })
+      .order('transno', { ascending: false })
       .range(from, to);
 
     if (error) {
@@ -184,22 +155,22 @@ export async function getAllSales({
 }
 
 /**
- * Lists all read-only sales transactions for a specific customer ordered by
- * salesDate descending.
+ * Lists all read-only active sales transactions for a specific customer ordered by
+ * salesdate descending.
  */
 export async function getSalesByCustomer(custno) {
-  const custNoCheck = validateCustNo(custno);
-  if (custNoCheck.error) {
-    return errorResult(custNoCheck.error, 'Invalid customer number.');
+  const custnoCheck = validateCustno(custno);
+  if (custnoCheck.error) {
+    return errorResult(custnoCheck.error, 'Invalid customer number.');
   }
 
   try {
     const { data, count, error } = await supabase
-      .from(TABLES.SALES)
+      .from(VIEWS.SALES_ACTIVE)
       .select(SALES_COLUMNS, { count: 'exact' })
-      .eq('custNo', custNoCheck.value)
-      .order('salesDate', { ascending: false })
-      .order('transNo', { ascending: false });
+      .eq('custno', custnoCheck.value)
+      .order('salesdate', { ascending: false })
+      .order('transno', { ascending: false });
 
     if (error) {
       return errorResult(error, 'Unable to load customer sales.');
@@ -217,23 +188,23 @@ export async function getSalesByCustomer(custno) {
 }
 
 /**
- * Fetches a single sales transaction and its detail line items resolved with
- * product metadata and the effective unitPrice (priceHist effDate <= salesDate,
+ * Fetches a single active sales transaction and its detail line items resolved
+ * with product metadata and the effective unitprice (pricehist_active effdate <= salesdate,
  * falling back to product_current_price), plus line subtotals and invoice total.
  */
-export async function getSalesDetail(transNo) {
-  const transNoCheck = validateTransNo(transNo);
-  if (transNoCheck.error) {
-    return errorResult(transNoCheck.error, 'Invalid transaction number.');
+export async function getSalesDetail(transno) {
+  const transnoCheck = validateTransno(transno);
+  if (transnoCheck.error) {
+    return errorResult(transnoCheck.error, 'Invalid transaction number.');
   }
 
-  const cleanTransNo = transNoCheck.value;
+  const cleanTransno = transnoCheck.value;
 
   try {
     const { data: saleRow, error: saleError } = await supabase
-      .from(TABLES.SALES)
+      .from(VIEWS.SALES_ACTIVE)
       .select(SALES_COLUMNS)
-      .eq('transNo', cleanTransNo)
+      .eq('transno', cleanTransno)
       .maybeSingle();
 
     if (saleError) {
@@ -249,10 +220,10 @@ export async function getSalesDetail(transNo) {
     }
 
     const { data: detailData, error: detailError } = await supabase
-      .from(TABLES.SALES_DETAIL)
+      .from(VIEWS.SALES_DETAIL_ACTIVE)
       .select(SALES_DETAIL_COLUMNS)
-      .eq('transNo', cleanTransNo)
-      .order('prodCode', { ascending: true });
+      .eq('transno', cleanTransno)
+      .order('prodcode', { ascending: true });
 
     if (detailError) {
       return errorResult(detailError, 'Unable to load sales detail items.');
@@ -262,10 +233,11 @@ export async function getSalesDetail(transNo) {
     if (detailRows.length === 0) {
       return {
         data: {
-          transNo: saleRow.transNo,
-          salesDate: saleRow.salesDate,
-          custNo: saleRow.custNo,
-          empNo: saleRow.empNo,
+          transno: saleRow.transno,
+          salesdate: saleRow.salesdate,
+          custno: saleRow.custno,
+          empno: saleRow.empno,
+          stamp: saleRow.stamp ?? null,
           sale: saleRow,
           items: [],
           invoiceTotal: 0,
@@ -275,14 +247,14 @@ export async function getSalesDetail(transNo) {
       };
     }
 
-    const prodCodes = Array.from(
-      new Set(detailRows.map((row) => row.prodCode).filter(Boolean))
+    const prodcodes = Array.from(
+      new Set(detailRows.map((row) => row.prodcode).filter(Boolean))
     );
 
     const { data: productData, error: productError } = await supabase
-      .from(TABLES.PRODUCT)
+      .from(VIEWS.PRODUCT_ACTIVE)
       .select(PRODUCT_COLUMNS)
-      .in('prodCode', prodCodes);
+      .in('prodcode', prodcodes);
 
     if (productError) {
       return errorResult(productError, 'Unable to load product details.');
@@ -290,34 +262,34 @@ export async function getSalesDetail(transNo) {
 
     const productMap = new Map();
     for (const product of Array.isArray(productData) ? productData : []) {
-      productMap.set(product.prodCode, product);
+      productMap.set(product.prodcode, product);
     }
 
     const effectivePriceMap = new Map();
-    if (saleRow.salesDate) {
+    if (saleRow.salesdate) {
       const { data: priceHistData, error: priceHistError } = await supabase
-        .from(TABLES.PRICE_HIST)
+        .from(VIEWS.PRICE_HIST_ACTIVE)
         .select(PRICE_HIST_COLUMNS)
-        .in('prodCode', prodCodes)
-        .lte('effDate', saleRow.salesDate)
-        .order('effDate', { ascending: false });
+        .in('prodcode', prodcodes)
+        .lte('effdate', saleRow.salesdate)
+        .order('effdate', { ascending: false });
 
       if (priceHistError) {
         return errorResult(priceHistError, 'Unable to load price history.');
       }
 
       for (const row of Array.isArray(priceHistData) ? priceHistData : []) {
-        const current = effectivePriceMap.get(row.prodCode);
-        if (!current || String(row.effDate || '') > String(current.effDate || '')) {
-          effectivePriceMap.set(row.prodCode, {
-            unitPrice: toNumeric(row.unitPrice),
-            effDate: row.effDate ?? null,
+        const current = effectivePriceMap.get(row.prodcode);
+        if (!current || String(row.effdate || '') > String(current.effdate || '')) {
+          effectivePriceMap.set(row.prodcode, {
+            unitprice: toNumeric(row.unitprice),
+            effdate: row.effdate ?? null,
           });
         }
       }
     }
 
-    const missingPriceCodes = prodCodes.filter(
+    const missingPriceCodes = prodcodes.filter(
       (code) => !effectivePriceMap.has(code)
     );
     const fallbackPriceMap = new Map();
@@ -326,7 +298,7 @@ export async function getSalesDetail(transNo) {
       const { data: currentPriceData, error: currentPriceError } = await supabase
         .from(VIEWS.PRODUCT_CURRENT_PRICE)
         .select(PRODUCT_CURRENT_PRICE_COLUMNS)
-        .in('prodCode', missingPriceCodes);
+        .in('prodcode', missingPriceCodes);
 
       if (currentPriceError) {
         return errorResult(
@@ -337,45 +309,46 @@ export async function getSalesDetail(transNo) {
 
       for (const row of Array.isArray(currentPriceData) ? currentPriceData : []) {
         const resolvedPrice = toNumeric(
-          row.unitPrice ?? row.current_unit_price
+          row.unitprice ?? row.current_unit_price
         );
-        const resolvedEffDate = row.effDate ?? row.current_eff_date ?? null;
+        const resolvedEffDate = row.effdate ?? row.current_eff_date ?? null;
         if (resolvedPrice !== null) {
-          fallbackPriceMap.set(row.prodCode, {
-            unitPrice: resolvedPrice,
-            effDate: resolvedEffDate,
+          fallbackPriceMap.set(row.prodcode, {
+            unitprice: resolvedPrice,
+            effdate: resolvedEffDate,
           });
         }
-        if (!productMap.has(row.prodCode)) {
-          productMap.set(row.prodCode, {
-            prodCode: row.prodCode,
+        if (!productMap.has(row.prodcode)) {
+          productMap.set(row.prodcode, {
+            prodcode: row.prodcode,
             description: row.description ?? null,
             unit: row.unit ?? null,
+            stamp: row.stamp ?? null,
           });
         }
       }
     }
 
     const items = detailRows.map((detail) => {
-      const product = productMap.get(detail.prodCode);
-      const histEntry = effectivePriceMap.get(detail.prodCode);
-      const fallbackEntry = fallbackPriceMap.get(detail.prodCode);
+      const product = productMap.get(detail.prodcode);
+      const histEntry = effectivePriceMap.get(detail.prodcode);
+      const fallbackEntry = fallbackPriceMap.get(detail.prodcode);
       const priceEntry = histEntry || fallbackEntry || null;
       const quantity = toNumeric(detail.quantity) ?? 0;
-      const unitPrice = priceEntry ? priceEntry.unitPrice : null;
+      const unitprice = priceEntry ? priceEntry.unitprice : null;
       const subtotal =
-        unitPrice !== null ? roundCurrency(quantity * unitPrice) : 0;
+        unitprice !== null ? roundCurrency(quantity * unitprice) : 0;
 
       return {
-        transNo: detail.transNo,
-        prodCode: detail.prodCode,
+        transno: detail.transno,
+        prodcode: detail.prodcode,
         description: product?.description ?? null,
         unit: product?.unit ?? null,
         quantity,
-        unitPrice,
-        effDate: priceEntry?.effDate ?? null,
+        unitprice,
+        effdate: priceEntry?.effdate ?? null,
         priceSource: histEntry
-          ? 'priceHist'
+          ? 'pricehist'
           : fallbackEntry
             ? VIEWS.PRODUCT_CURRENT_PRICE
             : null,
@@ -389,10 +362,11 @@ export async function getSalesDetail(transNo) {
 
     return {
       data: {
-        transNo: saleRow.transNo,
-        salesDate: saleRow.salesDate,
-        custNo: saleRow.custNo,
-        empNo: saleRow.empNo,
+        transno: saleRow.transno,
+        salesdate: saleRow.salesdate,
+        custno: saleRow.custno,
+        empno: saleRow.empno,
+        stamp: saleRow.stamp ?? null,
         sale: saleRow,
         items,
         invoiceTotal,

@@ -88,6 +88,11 @@ vi.mock('../services/productService', () => ({
   getCurrentPrice: getCurrentPriceMock,
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  listAuditLogs: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+  getRecordAuditHistory: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+}));
+
 import { UserRightsProvider, useRights } from '../context/UserRightsContext.jsx';
 import RightGate from '../components/RightGate.jsx';
 import App from '../App.jsx';
@@ -97,7 +102,7 @@ const ACTIVE_CUSTOMER = {
   custname: 'Acme Trading',
   address: '123 Rizal Ave, Manila',
   payterm: '30D',
-  record_status: RECORD_STATUS.ACTIVE,
+  is_deleted: false,
   stamp: 'ADD admin 2026-12-01 09:00 AM',
 };
 

@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  RECORD_STATUS,
   RIGHTS,
   ROUTES,
+  TABLES,
   USER_TYPES,
 } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
 import { useRights } from '../context/UserRightsContext';
 import RightGate from '../components/RightGate';
-import LoadingSpinner from '../components/LoadingSpinner';
 import SalesHistoryPanel from '../components/SalesHistoryPanel';
 import CustomerFormModal, {
   CustomerActionConfirmModal,
@@ -19,6 +18,7 @@ import {
   restoreCustomer,
   softDeleteCustomer,
 } from '../services/customerService';
+import { getRecordAuditHistory } from '../services/auditLogService';
 
 const DEFAULT_USER_RIGHTS = new Set([
   RIGHTS.CUST_VIEW,
@@ -44,7 +44,6 @@ function useSafeAuth() {
       return {
         hasRight: undefined,
         isSuperAdmin: false,
-        loading: false,
         profile: null,
         rights: null,
         user: null,
@@ -98,7 +97,9 @@ function resolveHasRight(auth, rightsContext, rightCode) {
     return Boolean(auth.hasRight(rightCode));
   }
   if (auth?.rights && typeof auth.rights === 'object') {
-    return Boolean(auth.rights[rightCode]);
+    return (
+      Number(auth.rights[rightCode]) === 1 || auth.rights[rightCode] === true
+    );
   }
   if (auth?.profile?.user_type === USER_TYPES.ADMIN) {
     return DEFAULT_ADMIN_RIGHTS.has(rightCode);
@@ -118,21 +119,79 @@ function resolveActorUsername(auth) {
   );
 }
 
-function getCustomerPayterm(customer) {
-  return customer?.payterm ?? customer?.payterms ?? '';
-}
-
-function getStatusBadgeClasses(status) {
-  if (status === RECORD_STATUS.INACTIVE) {
+function getStatusBadgeClasses(isDeleted) {
+  if (isDeleted) {
     return 'border-rose-200 bg-rose-50 text-rose-700';
   }
   return 'border-emerald-200 bg-emerald-50 text-emerald-700';
 }
 
+function getActionBadgeClasses(action) {
+  switch (action) {
+    case 'ADD':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+    case 'EDIT':
+      return 'border-sky-200 bg-sky-50 text-sky-700';
+    case 'DELETE':
+      return 'border-rose-200 bg-rose-50 text-rose-700';
+    case 'RESTORE':
+      return 'border-amber-200 bg-amber-50 text-amber-800';
+    default:
+      return 'border-slate-200 bg-slate-100 text-slate-700';
+  }
+}
+
+function formatAuditDiff(entry) {
+  const oldVals = entry?.old_values || {};
+  const newVals = entry?.new_values || {};
+  const keys = Array.from(
+    new Set([...Object.keys(oldVals), ...Object.keys(newVals)])
+  ).filter((key) => key !== 'stamp');
+
+  const changed = keys.filter(
+    (key) => JSON.stringify(oldVals[key]) !== JSON.stringify(newVals[key])
+  );
+
+  if (entry?.action === 'ADD') {
+    return 'Created record';
+  }
+  if (changed.length === 0) {
+    return '—';
+  }
+  return changed
+    .map((key) => `${key}: ${String(oldVals[key] ?? '∅')} → ${String(newVals[key] ?? '∅')}`)
+    .join(', ');
+}
+
+function LoadingSpinner() {
+  return (
+    <svg
+      className="h-6 w-6 animate-spin text-slate-900"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        className="opacity-25"
+        cx="12"
+        cy="12"
+        r="10"
+        stroke="currentColor"
+        strokeWidth="4"
+      />
+      <path
+        className="opacity-75"
+        fill="currentColor"
+        d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"
+      />
+    </svg>
+  );
+}
+
 /**
  * Customer Detail page reading :custno / :id from the URL, fetching via
- * getCustomerById(), displaying full customer metadata and audit stamp,
- * and gating Edit / Delete / Restore actions by RBAC rights.
+ * getCustomerById(), displaying full customer metadata, audit stamp, and
+ * audit_log history, and gating Edit / Delete / Restore actions by RBAC rights.
  */
 export default function CustomerDetailPage({
   onEditCustomer,
@@ -153,17 +212,20 @@ export default function CustomerDetailPage({
   const isSuperAdmin = resolveIsSuperAdmin(auth, rightsContext);
   const userType = auth?.profile?.user_type;
   const isAdminOrSuperAdmin =
-    userType === USER_TYPES.ADMIN || userType === USER_TYPES.SUPERADMIN;
-
+    isSuperAdmin ||
+    userType === USER_TYPES.ADMIN ||
+    userType === USER_TYPES.SUPERADMIN;
   const canEdit =
     !rightsLoading && resolveHasRight(auth, rightsContext, RIGHTS.CUST_EDIT);
   const canDelete =
     !rightsLoading && resolveHasRight(auth, rightsContext, RIGHTS.CUST_DEL);
   const canRestore =
     !rightsLoading &&
-    isAdminOrSuperAdmin &&
     (isSuperAdmin || resolveHasRight(auth, rightsContext, RIGHTS.ADM_USER));
-
+  const canViewAudit =
+    isSuperAdmin ||
+    userType === USER_TYPES.ADMIN ||
+    resolveHasRight(auth, rightsContext, RIGHTS.ADM_USER);
   const actorUsername = resolveActorUsername(auth);
 
   const [customer, setCustomer] = useState(null);
@@ -177,21 +239,12 @@ export default function CustomerDetailPage({
   });
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [confirmError, setConfirmError] = useState('');
+  const [auditEntries, setAuditEntries] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditNote, setAuditNote] = useState('');
 
   const requestIdRef = useRef(0);
   const handledUrlActionRef = useRef('');
-
-  const visibleCustomer =
-    customer &&
-    (isAdminOrSuperAdmin || customer.record_status !== RECORD_STATUS.INACTIVE)
-      ? customer
-      : null;
-  const payterm = getCustomerPayterm(visibleCustomer);
-  const status = visibleCustomer?.record_status || RECORD_STATUS.ACTIVE;
-  const isInactive =
-    visibleCustomer?.record_status === RECORD_STATUS.INACTIVE;
-  const displayName =
-    visibleCustomer?.custname || visibleCustomer?.custno || customerId;
 
   useEffect(() => {
     if (!customerId) {
@@ -244,37 +297,188 @@ export default function CustomerDetailPage({
   }, [customerId, reloadToken]);
 
   useEffect(() => {
-    if (editModalOpen && (!canEdit || !visibleCustomer)) {
+    if (!customerId || !canViewAudit || !customer) {
+      setAuditEntries([]);
+      setAuditNote('');
+      setAuditLoading(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setAuditLoading(true);
+    setAuditNote('');
+
+    Promise.resolve(getRecordAuditHistory(TABLES.CUSTOMER, customerId))
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (result?.error) {
+          setAuditEntries([]);
+          setAuditNote('Audit history is unavailable.');
+          setAuditLoading(false);
+          return;
+        }
+        setAuditEntries(Array.isArray(result?.data) ? result.data : []);
+        setAuditNote('');
+        setAuditLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) {
+          return;
+        }
+        setAuditEntries([]);
+        setAuditNote('Audit history is unavailable.');
+        setAuditLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [customerId, canViewAudit, customer, reloadToken]);
+
+  useEffect(() => {
+    if (editModalOpen && !canEdit) {
       setEditModalOpen(false);
     }
     if (confirmModal.isOpen) {
-      if (!visibleCustomer) {
+      if (confirmModal.action === 'DELETE' && !canDelete) {
         setConfirmError('');
         setConfirmModal({ isOpen: false, action: null });
-      } else if (
-        confirmModal.action === 'DELETE' &&
-        (!canDelete || isInactive)
-      ) {
-        setConfirmError('');
-        setConfirmModal({ isOpen: false, action: null });
-      } else if (
-        confirmModal.action === 'RESTORE' &&
-        (!canRestore || !isInactive)
-      ) {
+      } else if (confirmModal.action === 'RESTORE' && !canRestore) {
         setConfirmError('');
         setConfirmModal({ isOpen: false, action: null });
       }
     }
   }, [
-    editModalOpen,
-    confirmModal.isOpen,
-    confirmModal.action,
-    visibleCustomer,
     canEdit,
     canDelete,
     canRestore,
-    isInactive,
+    editModalOpen,
+    confirmModal.isOpen,
+    confirmModal.action,
   ]);
+
+  const handleRetry = useCallback(() => {
+    setReloadToken((prev) => prev + 1);
+  }, []);
+
+  const handleEditClick = useCallback(() => {
+    if (!customer) {
+      return;
+    }
+    if (typeof onEditCustomer === 'function') {
+      onEditCustomer(customer);
+      return;
+    }
+    if (!canEdit) {
+      return;
+    }
+    setEditModalOpen(true);
+  }, [canEdit, customer, onEditCustomer]);
+
+  const handleDeleteClick = useCallback(() => {
+    if (!customer) {
+      return;
+    }
+    if (typeof onDeleteCustomer === 'function') {
+      onDeleteCustomer(customer);
+      return;
+    }
+    if (!canDelete) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: true, action: 'DELETE' });
+  }, [canDelete, customer, onDeleteCustomer]);
+
+  const handleRestoreClick = useCallback(() => {
+    if (!customer) {
+      return;
+    }
+    if (typeof onRestoreCustomer === 'function') {
+      onRestoreCustomer(customer);
+      return;
+    }
+    if (!canRestore) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: true, action: 'RESTORE' });
+  }, [canRestore, customer, onRestoreCustomer]);
+
+  const handleEditClose = useCallback(() => {
+    setEditModalOpen(false);
+  }, []);
+
+  const handleEditSuccess = useCallback((updatedCustomer) => {
+    setEditModalOpen(false);
+    if (updatedCustomer) {
+      setCustomer(updatedCustomer);
+    }
+    setReloadToken((prev) => prev + 1);
+  }, []);
+
+  const handleConfirmCancel = useCallback(() => {
+    if (confirmLoading) {
+      return;
+    }
+    setConfirmError('');
+    setConfirmModal({ isOpen: false, action: null });
+  }, [confirmLoading]);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!customer || !confirmModal.action || confirmLoading) {
+      return;
+    }
+
+    setConfirmLoading(true);
+    setConfirmError('');
+
+    try {
+      const result =
+        confirmModal.action === 'DELETE'
+          ? await softDeleteCustomer(customer.custno, actorUsername)
+          : await restoreCustomer(customer.custno, actorUsername);
+
+      if (result?.error) {
+        setConfirmError(
+          result.error.message ||
+            (confirmModal.action === 'DELETE'
+              ? 'Unable to delete customer.'
+              : 'Unable to restore customer.')
+        );
+        setConfirmLoading(false);
+        return;
+      }
+
+      setConfirmLoading(false);
+      setConfirmModal({ isOpen: false, action: null });
+      if (result?.data) {
+        setCustomer(result.data);
+      }
+      setReloadToken((prev) => prev + 1);
+    } catch (err) {
+      setConfirmError(
+        err instanceof Error && err.message
+          ? err.message
+          : confirmModal.action === 'DELETE'
+            ? 'Unable to delete customer.'
+            : 'Unable to restore customer.'
+      );
+      setConfirmLoading(false);
+    }
+  }, [customer, confirmModal.action, confirmLoading, actorUsername]);
+
+  const visibleCustomer =
+    customer && (!customer.is_deleted || isAdminOrSuperAdmin)
+      ? customer
+      : null;
+  const payterm = visibleCustomer?.payterm ?? '';
+  const isDeleted = Boolean(visibleCustomer?.is_deleted);
+  const statusLabel = isDeleted ? 'Deleted' : 'Active';
+  const displayName =
+    visibleCustomer?.custname || visibleCustomer?.custno || customerId;
 
   const urlAction = (
     searchParams.get('action') ||
@@ -307,7 +511,7 @@ export default function CustomerDetailPage({
     }
 
     if (urlAction === 'delete') {
-      if (canDelete && !isInactive) {
+      if (canDelete && !isDeleted) {
         setConfirmError('');
         setConfirmModal({ isOpen: true, action: 'DELETE' });
       }
@@ -320,127 +524,7 @@ export default function CustomerDetailPage({
     visibleCustomer,
     canEdit,
     canDelete,
-    isInactive,
-  ]);
-
-  const handleRetry = useCallback(() => {
-    setReloadToken((prev) => prev + 1);
-  }, []);
-
-  const handleEditClick = useCallback(() => {
-    if (!visibleCustomer || !canEdit) {
-      return;
-    }
-    if (typeof onEditCustomer === 'function') {
-      onEditCustomer(visibleCustomer);
-      return;
-    }
-    setEditModalOpen(true);
-  }, [visibleCustomer, canEdit, onEditCustomer]);
-
-  const handleDeleteClick = useCallback(() => {
-    if (!visibleCustomer || !canDelete || isInactive) {
-      return;
-    }
-    if (typeof onDeleteCustomer === 'function') {
-      onDeleteCustomer(visibleCustomer);
-      return;
-    }
-    setConfirmError('');
-    setConfirmModal({ isOpen: true, action: 'DELETE' });
-  }, [visibleCustomer, canDelete, isInactive, onDeleteCustomer]);
-
-  const handleRestoreClick = useCallback(() => {
-    if (!visibleCustomer || !canRestore || !isInactive) {
-      return;
-    }
-    if (typeof onRestoreCustomer === 'function') {
-      onRestoreCustomer(visibleCustomer);
-      return;
-    }
-    setConfirmError('');
-    setConfirmModal({ isOpen: true, action: 'RESTORE' });
-  }, [visibleCustomer, canRestore, isInactive, onRestoreCustomer]);
-
-  const handleEditClose = useCallback(() => {
-    setEditModalOpen(false);
-  }, []);
-
-  const handleEditSuccess = useCallback((updatedCustomer) => {
-    setEditModalOpen(false);
-    if (updatedCustomer) {
-      setCustomer(updatedCustomer);
-    }
-    setReloadToken((prev) => prev + 1);
-  }, []);
-
-  const handleConfirmCancel = useCallback(() => {
-    if (confirmLoading) {
-      return;
-    }
-    setConfirmError('');
-    setConfirmModal({ isOpen: false, action: null });
-  }, [confirmLoading]);
-
-  const handleConfirmAction = useCallback(async () => {
-    if (!visibleCustomer || !confirmModal.action || confirmLoading) {
-      return;
-    }
-
-    const isAllowed =
-      confirmModal.action === 'DELETE'
-        ? canDelete && !isInactive
-        : canRestore && isInactive;
-    if (!isAllowed) {
-      setConfirmError('');
-      setConfirmModal({ isOpen: false, action: null });
-      return;
-    }
-
-    setConfirmLoading(true);
-    setConfirmError('');
-
-    try {
-      const result =
-        confirmModal.action === 'DELETE'
-          ? await softDeleteCustomer(visibleCustomer.custno, actorUsername)
-          : await restoreCustomer(visibleCustomer.custno, actorUsername);
-
-      if (result?.error) {
-        setConfirmError(
-          result.error.message ||
-            (confirmModal.action === 'DELETE'
-              ? 'Unable to delete customer.'
-              : 'Unable to restore customer.')
-        );
-        setConfirmLoading(false);
-        return;
-      }
-
-      setConfirmLoading(false);
-      setConfirmModal({ isOpen: false, action: null });
-      if (result?.data) {
-        setCustomer(result.data);
-      }
-      setReloadToken((prev) => prev + 1);
-    } catch (err) {
-      setConfirmError(
-        err instanceof Error && err.message
-          ? err.message
-          : confirmModal.action === 'DELETE'
-            ? 'Unable to delete customer.'
-            : 'Unable to restore customer.'
-      );
-      setConfirmLoading(false);
-    }
-  }, [
-    visibleCustomer,
-    confirmModal.action,
-    confirmLoading,
-    actorUsername,
-    canDelete,
-    canRestore,
-    isInactive,
+    isDeleted,
   ]);
 
   return (
@@ -467,20 +551,18 @@ export default function CustomerDetailPage({
 
         {!loading && !error && visibleCustomer && (
           <div className="flex flex-wrap items-center gap-2">
-            {canEdit && (
-              <RightGate rightCode={RIGHTS.CUST_EDIT} fallback={false}>
-                <button
-                  type="button"
-                  onClick={handleEditClick}
-                  aria-label={`Edit ${displayName}`}
-                  className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
-                >
-                  Edit
-                </button>
-              </RightGate>
-            )}
+            <RightGate rightCode={RIGHTS.CUST_EDIT} fallback={false}>
+              <button
+                type="button"
+                onClick={handleEditClick}
+                aria-label={`Edit ${displayName}`}
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
+              >
+                Edit
+              </button>
+            </RightGate>
 
-            {!isInactive && canDelete && (
+            {!isDeleted && (
               <RightGate rightCode={RIGHTS.CUST_DEL} fallback={false}>
                 <button
                   type="button"
@@ -493,7 +575,7 @@ export default function CustomerDetailPage({
               </RightGate>
             )}
 
-            {isAdminOrSuperAdmin && isInactive && canRestore && (
+            {isDeleted && (
               <RightGate rightCode={RIGHTS.ADM_USER} fallback={false}>
                 <button
                   type="button"
@@ -510,8 +592,17 @@ export default function CustomerDetailPage({
       </div>
 
       {loading ? (
-        <div className="flex min-h-[14rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-          <LoadingSpinner label="Loading customer details..." />
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex min-h-[14rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-8 shadow-sm"
+        >
+          <div className="flex flex-col items-center gap-3 text-center">
+            <LoadingSpinner />
+            <p className="text-sm font-medium text-slate-700">
+              Loading customer details...
+            </p>
+          </div>
         </div>
       ) : error ? (
         <div
@@ -548,25 +639,25 @@ export default function CustomerDetailPage({
           </Link>
         </div>
       ) : (
-        <div className="space-y-4">
+        <>
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-6 py-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">
-                  {visibleCustomer.custname || '—'}
+                  {customer.custname || '—'}
                 </h3>
                 <p className="mt-0.5 font-mono text-xs text-slate-500">
-                  {visibleCustomer.custno}
+                  {customer.custno}
                 </p>
               </div>
 
               {isAdminOrSuperAdmin && (
                 <span
                   className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
-                    status
+                    isDeleted
                   )}`}
                 >
-                  {status}
+                  {statusLabel}
                 </span>
               )}
             </div>
@@ -577,7 +668,7 @@ export default function CustomerDetailPage({
                   Customer No
                 </dt>
                 <dd className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                  {visibleCustomer.custno}
+                  {customer.custno}
                 </dd>
               </div>
 
@@ -586,28 +677,20 @@ export default function CustomerDetailPage({
                   Customer Name
                 </dt>
                 <dd className="mt-1 text-sm font-medium text-slate-900">
-                  {visibleCustomer.custname || '—'}
+                  {customer.custname || '—'}
                 </dd>
               </div>
 
-              <div
-                className={`px-6 py-4 sm:border-r sm:border-slate-200 ${
-                  isAdminOrSuperAdmin ? 'border-b border-slate-200' : ''
-                }`}
-              >
+              <div className="border-b border-slate-200 px-6 py-4 sm:border-r">
                 <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Address
                 </dt>
                 <dd className="mt-1 text-sm text-slate-700">
-                  {visibleCustomer.address || '—'}
+                  {customer.address || '—'}
                 </dd>
               </div>
 
-              <div
-                className={`px-6 py-4 ${
-                  isAdminOrSuperAdmin ? 'border-b border-slate-200' : ''
-                }`}
-              >
+              <div className="border-b border-slate-200 px-6 py-4">
                 <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Payment Term
                 </dt>
@@ -630,10 +713,10 @@ export default function CustomerDetailPage({
                   <dd className="mt-1">
                     <span
                       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${getStatusBadgeClasses(
-                        status
+                        isDeleted
                       )}`}
                     >
-                      {status}
+                      {statusLabel}
                     </span>
                   </dd>
                 </div>
@@ -645,7 +728,7 @@ export default function CustomerDetailPage({
                     Audit Stamp
                   </dt>
                   <dd className="mt-1 font-mono text-xs text-slate-600">
-                    {visibleCustomer.stamp || '—'}
+                    {customer.stamp || '—'}
                   </dd>
                 </div>
               )}
@@ -653,9 +736,78 @@ export default function CustomerDetailPage({
           </div>
 
           <RightGate rightCode={RIGHTS.SALES_VIEW} fallback={false}>
-            <SalesHistoryPanel custNo={visibleCustomer.custno} />
+            <SalesHistoryPanel custno={visibleCustomer.custno} />
           </RightGate>
-        </div>
+
+          {canViewAudit && (
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-200 bg-slate-50 px-6 py-3">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Audit Log History
+                </h3>
+              </div>
+
+              {auditLoading ? (
+                <div className="p-6 text-sm text-slate-500">
+                  Loading audit history...
+                </div>
+              ) : auditNote ? (
+                <div className="p-6 text-sm text-slate-500">{auditNote}</div>
+              ) : auditEntries.length === 0 ? (
+                <div className="p-6 text-sm text-slate-500">
+                  No audit log entries recorded for this customer yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                    <thead className="bg-slate-50 font-semibold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th scope="col" className="px-4 py-2.5 whitespace-nowrap">
+                          Action
+                        </th>
+                        <th scope="col" className="px-4 py-2.5 whitespace-nowrap">
+                          Action By
+                        </th>
+                        <th scope="col" className="px-4 py-2.5 whitespace-nowrap">
+                          Timestamp
+                        </th>
+                        <th scope="col" className="px-4 py-2.5">
+                          Changes
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 bg-white">
+                      {auditEntries.map((entry) => (
+                        <tr key={entry.audit_id}>
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${getActionBadgeClasses(
+                                entry.action
+                              )}`}
+                            >
+                              {entry.action}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-700 whitespace-nowrap">
+                            {entry.action_by}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">
+                            {entry.action_at
+                              ? new Date(entry.action_at).toLocaleString()
+                              : '—'}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600">
+                            {formatAuditDiff(entry)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       <CustomerFormModal
@@ -672,9 +824,9 @@ export default function CustomerDetailPage({
           confirmModal.isOpen &&
           Boolean(visibleCustomer) &&
           (confirmModal.action === 'DELETE'
-            ? canDelete && !isInactive
+            ? canDelete && !isDeleted
             : confirmModal.action === 'RESTORE'
-              ? canRestore && isInactive
+              ? canRestore && isDeleted
               : false)
         }
         action={confirmModal.action}

@@ -12,8 +12,8 @@ import {
 const TOP_CUSTOMERS_LIMIT = 10;
 
 /**
- * View-only Top Customers Report displaying the #1-#10 customers ranked by
- * total spend with visual horizontal comparison bars and CSV export.
+ * View-only Top Customers Report displaying the #1-#10 active customers ranked
+ * by total spend with visual horizontal comparison bars and CSV export.
  */
 export default function TopCustomersReportPage() {
   const [rows, setRows] = useState([]);
@@ -196,141 +196,143 @@ export default function TopCustomersReportPage() {
       {(loading || !error || rows.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           {loading ? (
-          <div className="flex min-h-[14rem] items-center justify-center p-8">
-            <LoadingSpinner label="Loading top customers..." />
-          </div>
-        ) : !error && rows.length === 0 ? (
-          <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
-            <p className="text-base font-semibold text-slate-900">
-              No top customers found
-            </p>
-            <p className="mt-1 max-w-md text-sm text-slate-600">
-              There are currently no ranked customer spend records available to
-              display.
-            </p>
-          </div>
-        ) : rows.length > 0 ? (
-          <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Rank
-                    </th>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Customer No
-                    </th>
-                    <th scope="col" className="px-4 py-3">
-                      Customer Name
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-4 py-3 text-right whitespace-nowrap"
-                    >
-                      Total Transactions
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-4 py-3 text-right whitespace-nowrap"
-                    >
-                      Total Spend
-                    </th>
-                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
-                      Last Sale Date
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {rows.map((row, index) => {
-                    const rank = index + 1;
-                    const spend = Number(row?.total_spend) || 0;
-                    const percent =
-                      maxSpend > 0
-                        ? Math.max(
-                            0,
-                            Math.min(100, Math.round((spend / maxSpend) * 100))
-                          )
-                        : 0;
-
-                    return (
-                      <tr
-                        key={row.custno}
-                        className="transition hover:bg-slate-50/80"
-                      >
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${
-                              rank === 1
-                                ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                : rank <= 3
-                                  ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
-                                  : 'border-slate-200 bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            #{rank}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                          {row.custno ? (
-                            <Link
-                              to={`${ROUTES.CUSTOMERS}/${encodeURIComponent(
-                                row.custno
-                              )}`}
-                              className="underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
-                            >
-                              {row.custno}
-                            </Link>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td className="px-4 py-3 font-medium text-slate-800">
-                          {row.custname || '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                          {formatInteger(row.total_transactions)}
-                        </td>
-                        <td className="min-w-[14rem] px-4 py-3 text-right whitespace-nowrap">
-                          <div className="font-mono font-semibold text-slate-900">
-                            {formatCurrency(spend)}
-                          </div>
-                          <div className="mt-1.5 flex items-center justify-end gap-2">
-                            <div className="h-2 w-32 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                role="progressbar"
-                                aria-label={`Spend comparison for ${row.custname || row.custno}`}
-                                aria-valuenow={percent}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                style={{ width: `${percent}%` }}
-                                className="h-full rounded-full bg-slate-800 transition-all"
-                              />
-                            </div>
-                            <span className="w-9 text-right font-mono text-[11px] text-slate-500">
-                              {percent}%
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                          {row.last_sale_date || '—'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="flex min-h-[14rem] items-center justify-center p-8">
+              <LoadingSpinner label="Loading top customers..." />
             </div>
-
-            <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Showing top{' '}
-                <span className="font-medium text-slate-900">{rows.length}</span>{' '}
-                ranked customers
+          ) : !error && rows.length === 0 ? (
+            <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
+              <p className="text-base font-semibold text-slate-900">
+                No top customers found
+              </p>
+              <p className="mt-1 max-w-md text-sm text-slate-600">
+                There are currently no ranked customer spend records available to
+                display.
               </p>
             </div>
-          </>
-        ) : null}
+          ) : rows.length > 0 ? (
+            <>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Rank
+                      </th>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Customer No
+                      </th>
+                      <th scope="col" className="px-4 py-3">
+                        Customer Name
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-right whitespace-nowrap"
+                      >
+                        Total Transactions
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-right whitespace-nowrap"
+                      >
+                        Total Spend
+                      </th>
+                      <th scope="col" className="px-4 py-3 whitespace-nowrap">
+                        Last Sale Date
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {rows.map((row, index) => {
+                      const rank = index + 1;
+                      const spend = Number(row?.total_spend) || 0;
+                      const percent =
+                        maxSpend > 0
+                          ? Math.max(
+                              0,
+                              Math.min(100, Math.round((spend / maxSpend) * 100))
+                            )
+                          : 0;
+
+                      return (
+                        <tr
+                          key={row.custno}
+                          className="transition hover:bg-slate-50/80"
+                        >
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${
+                                rank === 1
+                                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                  : rank <= 3
+                                    ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                                    : 'border-slate-200 bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              #{rank}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                            {row.custno ? (
+                              <Link
+                                to={`${ROUTES.CUSTOMERS}/${encodeURIComponent(
+                                  row.custno
+                                )}`}
+                                className="underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
+                              >
+                                {row.custno}
+                              </Link>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-medium text-slate-800">
+                            {row.custname || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">
+                            {formatInteger(row.total_transactions)}
+                          </td>
+                          <td className="min-w-[14rem] px-4 py-3 text-right whitespace-nowrap">
+                            <div className="font-mono font-semibold text-slate-900">
+                              {formatCurrency(spend)}
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-end gap-2">
+                              <div className="h-2 w-32 overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  role="progressbar"
+                                  aria-label={`Spend comparison for ${row.custname || row.custno}`}
+                                  aria-valuenow={percent}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  style={{ width: `${percent}%` }}
+                                  className="h-full rounded-full bg-slate-800 transition-all"
+                                />
+                              </div>
+                              <span className="w-9 text-right font-mono text-[11px] text-slate-500">
+                                {percent}%
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                            {row.last_sale_date || '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+                <p>
+                  Showing top{' '}
+                  <span className="font-medium text-slate-900">
+                    {rows.length}
+                  </span>{' '}
+                  ranked customers
+                </p>
+              </div>
+            </>
+          ) : null}
         </div>
       )}
     </section>

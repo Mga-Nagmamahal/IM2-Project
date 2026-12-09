@@ -17,12 +17,14 @@ const {
   getSalesByCustomerMock,
   getSalesDetailMock,
   getCustomerByIdMock,
+  getRecordAuditHistoryMock,
 } = vi.hoisted(() => ({
   useAuthMock: vi.fn(),
   getAllSalesMock: vi.fn(),
   getSalesByCustomerMock: vi.fn(),
   getSalesDetailMock: vi.fn(),
   getCustomerByIdMock: vi.fn(),
+  getRecordAuditHistoryMock: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -41,6 +43,10 @@ vi.mock('../services/customerService', () => ({
   restoreCustomer: vi.fn(),
 }));
 
+vi.mock('../services/auditLogService', () => ({
+  getRecordAuditHistory: getRecordAuditHistoryMock,
+}));
+
 import SalesDetailModal from '../components/SalesDetailModal.jsx';
 import SalesHistoryPanel from '../components/SalesHistoryPanel.jsx';
 import SalesPage from '../pages/SalesPage.jsx';
@@ -51,52 +57,55 @@ const SAMPLE_CUSTOMER = {
   custname: 'Acme Trading',
   address: '123 Rizal Ave, Manila',
   payterm: '30D',
-  record_status: RECORD_STATUS.ACTIVE,
+  is_deleted: false,
   stamp: 'ADD admin 2026-12-01 09:00 AM',
 };
 
 const SAMPLE_SALES = [
   {
-    transNo: 'TR000124',
-    salesDate: '2010-08-15',
-    custNo: 'C0001',
-    empNo: 'E0003',
+    transno: 'TR000124',
+    salesdate: '2010-08-15',
+    custno: 'C0001',
+    empno: '00005',
+    stamp: 'ADD system 2026-12-01 09:00 AM',
   },
   {
-    transNo: 'TR000090',
-    salesDate: '2010-06-10',
-    custNo: 'C0002',
-    empNo: 'E0001',
+    transno: 'TR000090',
+    salesdate: '2010-06-10',
+    custno: 'C0002',
+    empno: '00015',
+    stamp: 'ADD system 2026-12-01 09:01 AM',
   },
 ];
 
 const SAMPLE_DETAIL = {
-  transNo: 'TR000124',
-  salesDate: '2010-08-15',
-  custNo: 'C0001',
-  empNo: 'E0003',
+  transno: 'TR000124',
+  salesdate: '2010-08-15',
+  custno: 'C0001',
+  empno: '00005',
+  stamp: 'ADD system 2026-12-01 09:00 AM',
   sale: SAMPLE_SALES[0],
   items: [
     {
-      transNo: 'TR000124',
-      prodCode: 'PC0001',
+      transno: 'TR000124',
+      prodcode: 'PC0001',
       description: 'Desktop Computer',
       unit: 'pc',
       quantity: 2,
-      unitPrice: 454.54,
-      effDate: '2010-07-12',
-      priceSource: 'priceHist',
+      unitprice: 454.54,
+      effdate: '2010-07-12',
+      priceSource: 'pricehist',
       subtotal: 909.08,
     },
     {
-      transNo: 'TR000124',
-      prodCode: 'MD0001',
+      transno: 'TR000124',
+      prodcode: 'MD0001',
       description: 'Modem Adapter',
       unit: 'ea',
       quantity: 3.5,
-      unitPrice: 131.65,
-      effDate: '2010-08-01',
-      priceSource: 'priceHist',
+      unitprice: 131.65,
+      effdate: '2010-08-01',
+      priceSource: 'pricehist',
       subtotal: 460.78,
     },
   ],
@@ -159,6 +168,11 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       count: 1,
       error: null,
     });
+    getRecordAuditHistoryMock.mockResolvedValue({
+      data: [],
+      count: 0,
+      error: null,
+    });
   });
 
   describe('Static source guardrails', () => {
@@ -186,7 +200,7 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       render(
         <SalesDetailModal
           isOpen={false}
-          transNo="TR000124"
+          transno="TR000124"
           onClose={vi.fn()}
         />
       );
@@ -194,7 +208,8 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       expect(getSalesDetailMock).not.toHaveBeenCalled();
     });
 
-    it('renders loading state, transaction header, line items, grand total, and ONLY a Close button', async () => {
+    it('renders loading state, transaction header, stamp (for ADMIN), line items, grand total, and ONLY a Close button', async () => {
+      setAuthState({ userType: USER_TYPES.ADMIN });
       const user = userEvent.setup();
       let resolveDetail;
       getSalesDetailMock.mockImplementationOnce(
@@ -208,7 +223,7 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       render(
         <SalesDetailModal
           isOpen
-          transNo="TR000124"
+          transno="TR000124"
           sale={SAMPLE_SALES[0]}
           onClose={onClose}
         />
@@ -235,7 +250,8 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       expect(within(dialog).getAllByText('TR000124').length).toBeGreaterThanOrEqual(1);
       expect(within(dialog).getByText('2010-08-15')).toBeInTheDocument();
       expect(within(dialog).getByText('C0001')).toBeInTheDocument();
-      expect(within(dialog).getByText('E0003')).toBeInTheDocument();
+      expect(within(dialog).getByText('00005')).toBeInTheDocument();
+      expect(within(dialog).getByText('ADD system 2026-12-01 09:00 AM')).toBeInTheDocument();
 
       expect(within(dialog).getByText('PC0001')).toBeInTheDocument();
       expect(within(dialog).getByText('pc')).toBeInTheDocument();
@@ -261,20 +277,62 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it('hides Audit Stamp from USER in SalesDetailModal, SalesHistoryPanel, and SalesPage', async () => {
+      setAuthState({ userType: USER_TYPES.USER });
+
+      const modalView = render(
+        <SalesDetailModal
+          isOpen
+          transno="TR000124"
+          sale={SAMPLE_SALES[0]}
+          onClose={vi.fn()}
+        />
+      );
+      const dialog = await screen.findByRole('dialog');
+      expect(
+        await within(dialog).findByText('Desktop Computer')
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByText('Audit Stamp')).not.toBeInTheDocument();
+      expect(
+        within(dialog).queryByText('ADD system 2026-12-01 09:00 AM')
+      ).not.toBeInTheDocument();
+      modalView.unmount();
+
+      const panelView = render(<SalesHistoryPanel custno="C0001" />);
+      expect(await screen.findByText('TR000124')).toBeInTheDocument();
+      expect(screen.queryByText('Audit Stamp')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('ADD system 2026-12-01 09:00 AM')
+      ).not.toBeInTheDocument();
+      panelView.unmount();
+
+      const pageView = render(
+        <MemoryRouter>
+          <SalesPage pageSize={1} searchDebounceMs={0} />
+        </MemoryRouter>
+      );
+      expect(await screen.findByText('TR000124')).toBeInTheDocument();
+      expect(screen.queryByText('Audit Stamp')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('ADD system 2026-12-01 09:00 AM')
+      ).not.toBeInTheDocument();
+      pageView.unmount();
+    });
+
     it('renders error and empty item states with ONLY the Close button', async () => {
       getSalesDetailMock.mockResolvedValueOnce({
         data: null,
         count: 0,
-        error: new Error('Unable to read salesDetail'),
+        error: new Error('Unable to read salesdetail'),
       });
 
       const { rerender } = render(
-        <SalesDetailModal isOpen transNo="TR000124" onClose={vi.fn()} />
+        <SalesDetailModal isOpen transno="TR000124" onClose={vi.fn()} />
       );
 
       let dialog = screen.getByRole('dialog');
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-        'Unable to read salesDetail'
+        'Unable to read salesdetail'
       );
       expect(within(dialog).getAllByRole('button')).toHaveLength(1);
       assertNoMutationButtons(dialog);
@@ -291,7 +349,7 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       });
 
       rerender(
-        <SalesDetailModal isOpen transNo="TR000090" onClose={vi.fn()} />
+        <SalesDetailModal isOpen transno="TR000090" onClose={vi.fn()} />
       );
 
       dialog = screen.getByRole('dialog');
@@ -307,8 +365,9 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
 
   describe('SalesHistoryPanel and CustomerDetailPage wiring', () => {
     it('renders customer transactions, opens SalesDetailModal on View Items, and handles empty and error states', async () => {
+      setAuthState({ userType: USER_TYPES.ADMIN });
       const user = userEvent.setup();
-      render(<SalesHistoryPanel custNo="C0001" />);
+      render(<SalesHistoryPanel custno="C0001" />);
 
       expect(
         await screen.findByRole('button', { name: 'View Items for TR000124' })
@@ -316,7 +375,8 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       expect(getSalesByCustomerMock).toHaveBeenCalledWith('C0001');
       expect(screen.getByText('TR000124')).toBeInTheDocument();
       expect(screen.getByText('2010-08-15')).toBeInTheDocument();
-      expect(screen.getByText('E0003')).toBeInTheDocument();
+      expect(screen.getByText('00005')).toBeInTheDocument();
+      expect(screen.getByText('ADD system 2026-12-01 09:00 AM')).toBeInTheDocument();
 
       await user.click(
         screen.getByRole('button', { name: 'View Items for TR000124' })
@@ -334,13 +394,12 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
 
-      // Error + Retry -> Empty state
       getSalesByCustomerMock.mockResolvedValueOnce({
         data: null,
         count: 0,
         error: new Error('Sales lookup failed'),
       });
-      const { unmount } = render(<SalesHistoryPanel custNo="C0002" />);
+      const { unmount } = render(<SalesHistoryPanel custno="C0002" />);
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('Sales lookup failed');
 
@@ -392,6 +451,7 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
 
   describe('SalesPage', () => {
     it('renders sales records, filters by search and customer number, paginates, and opens drilldown modal with zero mutation buttons', async () => {
+      setAuthState({ userType: USER_TYPES.ADMIN });
       const user = userEvent.setup();
 
       const { container } = render(
@@ -406,10 +466,10 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       expect(screen.getByText('TR000124')).toBeInTheDocument();
       expect(screen.getByText('2010-08-15')).toBeInTheDocument();
       expect(screen.getByText('C0001')).toBeInTheDocument();
-      expect(screen.getByText('E0003')).toBeInTheDocument();
+      expect(screen.getByText('00005')).toBeInTheDocument();
+      expect(screen.getByText('ADD system 2026-12-01 09:00 AM')).toBeInTheDocument();
       assertNoMutationButtons(container);
 
-      // Search by transaction number
       getAllSalesMock.mockResolvedValueOnce({
         data: [SAMPLE_SALES[1]],
         count: 1,
@@ -420,14 +480,13 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       await waitFor(() => {
         expect(getAllSalesMock).toHaveBeenLastCalledWith({
           search: 'TR000090',
-          custNo: '',
+          custno: '',
           page: 1,
           pageSize: 1,
         });
       });
       expect(await screen.findByText('TR000090')).toBeInTheDocument();
 
-      // Filter by customer number
       getAllSalesMock.mockResolvedValueOnce({
         data: [SAMPLE_SALES[0]],
         count: 2,
@@ -439,13 +498,12 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       await waitFor(() => {
         expect(getAllSalesMock).toHaveBeenLastCalledWith({
           search: '',
-          custNo: 'C0001',
+          custno: 'C0001',
           page: 1,
           pageSize: 1,
         });
       });
 
-      // Pagination Next
       getAllSalesMock.mockResolvedValueOnce({
         data: [SAMPLE_SALES[1]],
         count: 2,
@@ -455,13 +513,12 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
       await waitFor(() => {
         expect(getAllSalesMock).toHaveBeenLastCalledWith({
           search: '',
-          custNo: 'C0001',
+          custno: 'C0001',
           page: 2,
           pageSize: 1,
         });
       });
 
-      // Clicking row opens SalesDetailModal
       await user.click(screen.getByText('TR000090'));
       let dialog = await screen.findByRole('dialog');
       expect(getSalesDetailMock).toHaveBeenCalledWith('TR000090');
@@ -471,7 +528,6 @@ describe('PR #31 Sales & Drilldown View-Only UI', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
 
-      // Clicking View Details button opens SalesDetailModal
       await user.click(
         screen.getByRole('button', { name: 'View Details for TR000090' })
       );

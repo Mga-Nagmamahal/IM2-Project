@@ -2,24 +2,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import LoadingSpinner from './LoadingSpinner';
 import SalesDetailModal from './SalesDetailModal';
 import { getSalesByCustomer } from '../services/salesService';
+import { useCanViewAuditStamp } from '../utils/auditStampVisibility';
 
 /**
  * Read-only sales history panel for a single customer, supporting drilldown
  * into SalesDetailModal via row click or the View Items button.
  */
-export function SalesHistoryPanel({ custNo, custno } = {}) {
-  const rawCustNo = custNo ?? custno ?? '';
-  const resolvedCustNo = typeof rawCustNo === 'string' ? rawCustNo.trim() : '';
+export function SalesHistoryPanel({ custno } = {}) {
+  const canViewAuditStamp = useCanViewAuditStamp();
+  const resolvedCustno = typeof custno === 'string' ? custno.trim() : '';
 
   const [sales, setSales] = useState([]);
-  const [loading, setLoading] = useState(Boolean(resolvedCustNo));
+  const [loading, setLoading] = useState(Boolean(resolvedCustno));
   const [error, setError] = useState('');
   const [selectedSale, setSelectedSale] = useState(null);
   const [reloadToken, setReloadToken] = useState(0);
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (!resolvedCustNo) {
+    if (!resolvedCustno) {
       setSales([]);
       setError('');
       setLoading(false);
@@ -32,7 +33,7 @@ export function SalesHistoryPanel({ custNo, custno } = {}) {
     setLoading(true);
     setError('');
 
-    Promise.resolve(getSalesByCustomer(resolvedCustNo))
+    Promise.resolve(getSalesByCustomer(resolvedCustno))
       .then((result) => {
         if (cancelled || requestId !== requestIdRef.current) {
           return;
@@ -66,7 +67,7 @@ export function SalesHistoryPanel({ custNo, custno } = {}) {
     return () => {
       cancelled = true;
     };
-  }, [resolvedCustNo, reloadToken]);
+  }, [resolvedCustno, reloadToken]);
 
   const handleRetry = useCallback(() => {
     setReloadToken((prev) => prev + 1);
@@ -136,6 +137,11 @@ export function SalesHistoryPanel({ custNo, custno } = {}) {
                 <th scope="col" className="px-6 py-3 whitespace-nowrap">
                   Employee No
                 </th>
+                {canViewAuditStamp && (
+                  <th scope="col" className="px-6 py-3 whitespace-nowrap">
+                    Audit Stamp
+                  </th>
+                )}
                 <th
                   scope="col"
                   className="px-6 py-3 text-right whitespace-nowrap"
@@ -147,19 +153,24 @@ export function SalesHistoryPanel({ custNo, custno } = {}) {
             <tbody className="divide-y divide-slate-200 bg-white">
               {sales.map((sale) => (
                 <tr
-                  key={sale.transNo}
+                  key={sale.transno}
                   onClick={() => setSelectedSale(sale)}
                   className="cursor-pointer transition hover:bg-slate-50/80"
                 >
                   <td className="px-6 py-3 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                    {sale.transNo}
+                    {sale.transno}
                   </td>
                   <td className="px-6 py-3 text-slate-700 whitespace-nowrap">
-                    {sale.salesDate || '—'}
+                    {sale.salesdate || '—'}
                   </td>
                   <td className="px-6 py-3 font-mono text-xs text-slate-700 whitespace-nowrap">
-                    {sale.empNo || '—'}
+                    {sale.empno || '—'}
                   </td>
+                  {canViewAuditStamp && (
+                    <td className="px-6 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
+                      {sale.stamp || '—'}
+                    </td>
+                  )}
                   <td className="px-6 py-3 text-right whitespace-nowrap">
                     <button
                       type="button"
@@ -167,7 +178,7 @@ export function SalesHistoryPanel({ custNo, custno } = {}) {
                         event.stopPropagation();
                         setSelectedSale(sale);
                       }}
-                      aria-label={`View Items for ${sale.transNo}`}
+                      aria-label={`View Items for ${sale.transno}`}
                       className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
                     >
                       View Items
@@ -182,7 +193,7 @@ export function SalesHistoryPanel({ custNo, custno } = {}) {
 
       <SalesDetailModal
         isOpen={Boolean(selectedSale)}
-        transNo={selectedSale?.transNo ?? null}
+        transno={selectedSale?.transno ?? null}
         sale={selectedSale}
         onClose={handleCloseModal}
       />
