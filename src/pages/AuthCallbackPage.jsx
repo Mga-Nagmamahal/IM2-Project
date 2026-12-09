@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { RECORD_STATUS, ROUTES } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
+import LoadingSpinner from '../components/LoadingSpinner';
 import { exchangeOAuthSession } from '../services/authService';
 
 const INACTIVE_LOGIN_REDIRECT = `${ROUTES.LOGIN}?error=inactive`;
@@ -20,31 +21,6 @@ function useSafeAuth() {
     }
     throw err;
   }
-}
-
-function LoadingSpinner() {
-  return (
-    <svg
-      className="h-8 w-8 animate-spin text-slate-900"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"
-      />
-    </svg>
-  );
 }
 
 export default function AuthCallbackPage() {
@@ -166,17 +142,15 @@ export default function AuthCallbackPage() {
             </Link>
           </div>
         ) : (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mt-6 flex flex-col items-center gap-3"
-          >
-            <LoadingSpinner />
-            <p className="text-sm font-medium text-slate-700">
-              {exchangeStatus === 'pending'
-                ? 'Completing sign-in...'
-                : 'Verifying account access...'}
-            </p>
+          <div className="mt-6 flex flex-col items-center gap-2">
+            <LoadingSpinner
+              size="lg"
+              label={
+                exchangeStatus === 'pending'
+                  ? 'Completing sign-in...'
+                  : 'Verifying account access...'
+              }
+            />
             <p className="text-xs text-slate-500">
               Please wait while we verify your session and account status.
             </p>

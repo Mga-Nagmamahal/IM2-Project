@@ -10,6 +10,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useRights } from '../context/UserRightsContext';
 import RightGate from '../components/RightGate';
+import LoadingSpinner from '../components/LoadingSpinner';
 import CustomerFormModal, {
   CustomerActionConfirmModal,
 } from '../components/customers/CustomerFormModal';
@@ -134,31 +135,6 @@ function getStatusBadgeClasses(status) {
     return 'border-rose-200 bg-rose-50 text-rose-700';
   }
   return 'border-emerald-200 bg-emerald-50 text-emerald-700';
-}
-
-function LoadingSpinner() {
-  return (
-    <svg
-      className="h-6 w-6 animate-spin text-slate-900"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"
-      />
-    </svg>
-  );
 }
 
 /**
@@ -671,7 +647,7 @@ export default function CustomerListPage({
             <div
               role="tablist"
               aria-label="Customer status filter"
-              className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1"
+              className="inline-flex w-fit rounded-lg border border-slate-200 bg-slate-100 p-1"
             >
               {STATUS_TABS.map((tab) => {
                 const isSelected = effectiveStatus === tab.value;
@@ -713,21 +689,13 @@ export default function CustomerListPage({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? (
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex min-h-[14rem] items-center justify-center p-8"
-          >
-            <div className="flex flex-col items-center gap-3 text-center">
-              <LoadingSpinner />
-              <p className="text-sm font-medium text-slate-700">
-                Loading customers...
-              </p>
+      {(loading || !error || visibleCustomers.length > 0) && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
+            <div className="flex min-h-[14rem] items-center justify-center p-8">
+              <LoadingSpinner label="Loading customers..." />
             </div>
-          </div>
-        ) : !error && visibleCustomers.length === 0 ? (
+          ) : !error && visibleCustomers.length === 0 ? (
           <div className="flex min-h-[14rem] flex-col items-center justify-center p-8 text-center">
             <p className="text-base font-semibold text-slate-900">
               No customers found
@@ -938,7 +906,8 @@ export default function CustomerListPage({
             )}
           </>
         ) : null}
-      </div>
+        </div>
+      )}
 
       <CustomerFormModal
         isOpen={

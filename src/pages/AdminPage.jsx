@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RECORD_STATUS, USER_TYPES } from '../constants/cmsContract';
+import { RECORD_STATUS, RIGHTS, USER_TYPES } from '../constants/cmsContract';
 import { useAuth } from '../context/AuthContext';
+import { useRights } from '../context/UserRightsContext';
 import LoadingSpinner from '../components/LoadingSpinner';
 import UserRightsModal from '../components/UserRightsModal';
 import {
@@ -9,6 +10,9 @@ import {
   getUsers,
   SUPERADMIN_MODIFICATION_ERROR,
 } from '../services/adminService';
+
+export const ADMIN_RIGHT_REQUIRED_ERROR =
+  'You do not have permission (ADM_USER) to manage users or rights.';
 
 function useSafeAuth() {
   try {
@@ -22,6 +26,58 @@ function useSafeAuth() {
     }
     throw err;
   }
+}
+
+function useSafeRights() {
+  try {
+    return useRights();
+  } catch (err) {
+    if (err instanceof Error && /UserRightsProvider/i.test(err.message)) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+function resolveIsSuperAdmin(auth, rightsContext) {
+  if (rightsContext) {
+    if (typeof rightsContext.isSuperAdmin === 'boolean') {
+      return rightsContext.isSuperAdmin;
+    }
+    return auth?.profile?.user_type === USER_TYPES.SUPERADMIN;
+  }
+  if (typeof auth?.isSuperAdmin === 'boolean') {
+    return auth.isSuperAdmin;
+  }
+  return auth?.profile?.user_type === USER_TYPES.SUPERADMIN;
+}
+
+function resolveHasAdminRight(auth, rightsContext) {
+  if (resolveIsSuperAdmin(auth, rightsContext)) {
+    return true;
+  }
+  if (rightsContext) {
+    if (typeof rightsContext.hasRight === 'function') {
+      return Boolean(rightsContext.hasRight(RIGHTS.ADM_USER));
+    }
+    if (rightsContext.rights && typeof rightsContext.rights === 'object') {
+      return Number(rightsContext.rights[RIGHTS.ADM_USER]) === 1;
+    }
+    return false;
+  }
+  if (typeof auth?.hasRight === 'function') {
+    return Boolean(auth.hasRight(RIGHTS.ADM_USER));
+  }
+  if (auth?.rights && typeof auth.rights === 'object') {
+    return (
+      Number(auth.rights[RIGHTS.ADM_USER]) === 1 ||
+      auth.rights[RIGHTS.ADM_USER] === true
+    );
+  }
+  if (auth?.profile?.user_type === USER_TYPES.ADMIN) {
+    return true;
+  }
+  return false;
 }
 
 function resolveActorUsername(auth) {
@@ -63,6 +119,13 @@ function getStatusBadgeClasses(recordStatus) {
  */
 export default function AdminPage() {
   const auth = useSafeAuth();
+  const rightsContext = useSafeRights();
+  const rightsLoading = Boolean(rightsContext?.loading);
+  const isSuperAdminActor = resolveIsSuperAdmin(auth, rightsContext);
+  const actorUserType = isSuperAdminActor
+    ? USER_TYPES.SUPERADMIN
+    : auth?.profile?.user_type || null;
+  const canManageUsers = resolveHasAdminRight(auth, rightsContext);
   const actorUsername = resolveActorUsername(auth);
 
   const [users, setUsers] = useState([]);
@@ -78,6 +141,30 @@ export default function AdminPage() {
   const requestIdRef = useRef(0);
 
   useEffect(() => {
+    if (
+      selectedUser &&
+      (!canManageUsers ||
+        (selectedUser.user_type === USER_TYPES.SUPERADMIN &&
+          !isSuperAdminActor))
+    ) {
+      setSelectedUser(null);
+    }
+  }, [canManageUsers, isSuperAdminActor, selectedUser]);
+
+  useEffect(() => {
+    if (rightsLoading) {
+      setLoading(true);
+      return undefined;
+    }
+
+    if (!canManageUsers) {
+      requestIdRef.current += 1;
+      setUsers([]);
+      setError('');
+      setLoading(false);
+      return undefined;
+    }
+
     let cancelled = false;
     const requestId = ++requestIdRef.current;
 
@@ -117,7 +204,7 @@ export default function AdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [reloadToken]);
+  }, [canManageUsers, reloadToken, rightsLoading]);
 
   const trimmedSearch = searchInput.trim().toLowerCase();
 
@@ -159,12 +246,23 @@ export default function AdminPage() {
     setActionError('');
   }, []);
 
-  const handleOpenRightsModal = useCallback((targetUser) => {
-    if (!targetUser || targetUser.user_type === USER_TYPES.SUPERADMIN) {
-      return;
-    }
-    setSelectedUser(targetUser);
-  }, []);
+  const handleOpenRightsModal = useCallback(
+    (targetUser) => {
+      if (!canManageUsers) {
+        setActionError(ADMIN_RIGHT_REQUIRED_ERROR);
+        return;
+      }
+      if (!targetUser) {
+        return;
+      }
+      if (targetUser.user_type === USER_TYPES.SUPERADMIN) {
+        setActionError(SUPERADMIN_MODIFICATION_ERROR);
+        return;
+      }
+      setSelectedUser(targetUser);
+    },
+    [canManageUsers]
+  );
 
   const handleCloseRightsModal = useCallback(() => {
     setSelectedUser(null);
@@ -172,11 +270,15 @@ export default function AdminPage() {
 
   const handleToggleUserStatus = useCallback(
     async (targetUser) => {
-      if (
-        !targetUser?.userId ||
-        updatingUserId ||
-        targetUser.user_type === USER_TYPES.SUPERADMIN
-      ) {
+      if (!canManageUsers) {
+        setActionError(ADMIN_RIGHT_REQUIRED_ERROR);
+        return;
+      }
+      if (!targetUser?.userId || updatingUserId) {
+        return;
+      }
+      if (targetUser.user_type === USER_TYPES.SUPERADMIN) {
+        setActionError(SUPERADMIN_MODIFICATION_ERROR);
         return;
       }
 
@@ -229,8 +331,31 @@ export default function AdminPage() {
         setUpdatingUserId(null);
       }
     },
-    [actorUsername, updatingUserId]
+    [actorUsername, canManageUsers, updatingUserId]
   );
+
+  if (!rightsLoading && !canManageUsers) {
+    return (
+      <section
+        role="alert"
+        aria-labelledby="admin-access-denied-heading"
+        className="mx-auto max-w-lg rounded-xl border border-red-200 bg-white p-6 shadow-sm"
+      >
+        <p className="text-xs font-semibold uppercase tracking-wider text-red-600">
+          403 Forbidden
+        </p>
+        <h2
+          id="admin-access-denied-heading"
+          className="mt-1 text-lg font-semibold text-slate-900"
+        >
+          Access Denied
+        </h2>
+        <p className="mt-2 text-sm text-slate-600">
+          {ADMIN_RIGHT_REQUIRED_ERROR}
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-4">
@@ -329,8 +454,9 @@ export default function AdminPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? (
+      {(loading || !error || filteredUsers.length > 0) && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
           <div className="flex min-h-[14rem] items-center justify-center p-8">
             <LoadingSpinner label="Loading users..." />
           </div>
@@ -441,7 +567,7 @@ export default function AdminPage() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenRightsModal(rowUser)}
-                                disabled={Boolean(updatingUserId)}
+                                disabled={!canManageUsers || Boolean(updatingUserId)}
                                 className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 Manage Rights
@@ -449,7 +575,7 @@ export default function AdminPage() {
                               <button
                                 type="button"
                                 onClick={() => handleToggleUserStatus(rowUser)}
-                                disabled={Boolean(updatingUserId)}
+                                disabled={!canManageUsers || Boolean(updatingUserId)}
                                 className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
                                   isActive
                                     ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
@@ -489,11 +615,20 @@ export default function AdminPage() {
             </div>
           </>
         ) : null}
-      </div>
+        </div>
+      )}
 
       <UserRightsModal
-        isOpen={Boolean(selectedUser)}
+        isOpen={
+          canManageUsers &&
+          Boolean(selectedUser) &&
+          !(
+            selectedUser?.user_type === USER_TYPES.SUPERADMIN &&
+            !isSuperAdminActor
+          )
+        }
         user={selectedUser}
+        actorUserType={actorUserType}
         onClose={handleCloseRightsModal}
       />
     </section>

@@ -65,6 +65,20 @@ function resolveActor(actorUsername) {
   return normalizeTrimmedString(actorUsername) || 'system';
 }
 
+function resolveActorUserType(actorUserType) {
+  if (typeof actorUserType === 'string') {
+    return actorUserType.trim();
+  }
+  if (
+    actorUserType &&
+    typeof actorUserType === 'object' &&
+    typeof actorUserType.actorUserType === 'string'
+  ) {
+    return actorUserType.actorUserType.trim();
+  }
+  return '';
+}
+
 function validateRequiredId(value, label) {
   const cleanValue = normalizeTrimmedString(value);
   if (!cleanValue) {
@@ -90,9 +104,10 @@ function normalizeHasRight(value) {
 }
 
 /**
- * Verifies the target user exists and is not a SUPERADMIN before any mutation.
+ * Verifies the target user exists and is not a SUPERADMIN before any mutation
+ * unless the actor is explicitly a SUPERADMIN.
  */
-async function assertTargetNotSuperadmin(userId) {
+async function assertTargetNotSuperadmin(userId, actorUserType) {
   try {
     const { data, error } = await supabase
       .from(TABLES.USER)
@@ -114,7 +129,10 @@ async function assertTargetNotSuperadmin(userId) {
       };
     }
 
-    if (data.user_type === USER_TYPES.SUPERADMIN) {
+    if (
+      data.user_type === USER_TYPES.SUPERADMIN &&
+      resolveActorUserType(actorUserType) !== USER_TYPES.SUPERADMIN
+    ) {
       return {
         ok: false,
         error: new Error(SUPERADMIN_MODIFICATION_ERROR),
@@ -135,14 +153,18 @@ async function setUserRecordStatus(
   recordStatus,
   stampAction,
   actorUsername,
-  fallbackMessage
+  fallbackMessage,
+  actorUserType
 ) {
   const userIdCheck = validateRequiredId(userId, 'User ID (userId)');
   if (userIdCheck.error) {
     return errorResult(userIdCheck.error, 'Invalid user ID.');
   }
 
-  const guard = await assertTargetNotSuperadmin(userIdCheck.value);
+  const guard = await assertTargetNotSuperadmin(
+    userIdCheck.value,
+    actorUserType
+  );
   if (!guard.ok) {
     return { data: null, error: guard.error };
   }
@@ -286,33 +308,42 @@ export async function getRights() {
 /**
  * Activates a non-SUPERADMIN user with an ACTIVATE audit stamp.
  */
-export async function activateUser(userId, actorUsername) {
+export async function activateUser(userId, actorUsername, actorUserType) {
   return setUserRecordStatus(
     userId,
     RECORD_STATUS.ACTIVE,
     ADMIN_STAMP_ACTIONS.ACTIVATE,
     actorUsername,
-    'Unable to activate user.'
+    'Unable to activate user.',
+    actorUserType
   );
 }
 
 /**
  * Soft-deactivates a non-SUPERADMIN user with a DEACTIVATE audit stamp.
  */
-export async function deactivateUser(userId, actorUsername) {
+export async function deactivateUser(userId, actorUsername, actorUserType) {
   return setUserRecordStatus(
     userId,
     RECORD_STATUS.INACTIVE,
     ADMIN_STAMP_ACTIONS.DEACTIVATE,
     actorUsername,
-    'Unable to deactivate user.'
+    'Unable to deactivate user.',
+    actorUserType
   );
 }
 
 /**
- * Updates hasRight (0 or 1) for a non-SUPERADMIN user's module right.
+ * Updates hasRight (0 or 1) for a non-SUPERADMIN user's module right,
+ * or for a SUPERADMIN user only when actorUserType is SUPERADMIN.
  */
-export async function updateUserRight(userId, moduleCode, rightCode, hasRight) {
+export async function updateUserRight(
+  userId,
+  moduleCode,
+  rightCode,
+  hasRight,
+  actorUserType
+) {
   const userIdCheck = validateRequiredId(userId, 'User ID (userId)');
   if (userIdCheck.error) {
     return errorResult(userIdCheck.error, 'Invalid user ID.');
@@ -336,7 +367,10 @@ export async function updateUserRight(userId, moduleCode, rightCode, hasRight) {
     return errorResult(hasRightCheck.error, 'Invalid hasRight value.');
   }
 
-  const guard = await assertTargetNotSuperadmin(userIdCheck.value);
+  const guard = await assertTargetNotSuperadmin(
+    userIdCheck.value,
+    actorUserType
+  );
   if (!guard.ok) {
     return { data: null, error: guard.error };
   }

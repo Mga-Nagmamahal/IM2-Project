@@ -193,8 +193,9 @@ export default function TopCustomersReportPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        {loading ? (
+      {(loading || !error || rows.length > 0) && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          {loading ? (
           <div className="flex min-h-[14rem] items-center justify-center p-8">
             <LoadingSpinner label="Loading top customers..." />
           </div>
@@ -330,7 +331,8 @@ export default function TopCustomersReportPage() {
             </div>
           </>
         ) : null}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
