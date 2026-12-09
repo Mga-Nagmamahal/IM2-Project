@@ -16,7 +16,7 @@ import DeletedCustomersPage from './pages/DeletedCustomersPage';
 import AdminPage from './pages/AdminPage';
 import CustomerSalesReportPage from './pages/CustomerSalesReportPage';
 import TopCustomersReportPage from './pages/TopCustomersReportPage';
-import ProductRevenuePage from './pages/ProductRevenuePage';
+import ProductRevenueReportPage from './pages/ProductRevenueReportPage';
 
 const DELETED_CUSTOMERS_ALLOWED_ROLES = [
   USER_TYPES.ADMIN,
@@ -106,7 +106,7 @@ export default function App({ isAuthenticated } = {}) {
               path={ROUTES.REPORTS_PRODUCT_REVENUE}
               element={
                 <RightGate rightCode={RIGHTS.SALES_VIEW}>
-                  <ProductRevenuePage />
+                  <ProductRevenueReportPage />
                 </RightGate>
               }
             />
